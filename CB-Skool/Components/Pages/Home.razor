@@ -1,7 +1,27 @@
-﻿@page "/"
+@page "/"
+@inject NavigationManager Nav
 
-<PageTitle>Home</PageTitle>
+<PageTitle>@L["brand"]</PageTitle>
 
-<h1>Hello, world!</h1>
+<div class="text-center py-5">
+    <h1 class="display-6 fw-bold">@L["home.title"]</h1>
+    <p class="lead text-muted mx-auto" style="max-width: 640px">@L["home.lead"]</p>
+    <div class="d-flex justify-content-center gap-2 mt-4">
+        <a class="btn btn-primary btn-lg" href="/register">@L["nav.register"]</a>
+        <a class="btn btn-outline-primary btn-lg" href="/login">@L["nav.login"]</a>
+    </div>
+</div>
 
-Welcome to your new app.
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    // P1: a signed-in user goes straight to their own area.
+    protected override async Task OnInitializedAsync()
+    {
+        var user = AuthState is null ? null : (await AuthState).User;
+        if (user?.Identity?.IsAuthenticated != true) return;
+
+        var type = user.FindFirst(AppClaimsFactory.AccountTypeClaim)?.Value;
+        Nav.NavigateTo(type == nameof(AccountType.Parent) ? "/parent" : "/groups");
+    }
+}

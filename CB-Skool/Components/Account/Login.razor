@@ -1,0 +1,93 @@
+@page "/login"
+@inject SignInManager<AppUser> SignInManager
+@inject UserManager<AppUser> UserManager
+@inject AppDbContext Db
+@inject NavigationManager Nav
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["login.title"]</PageTitle>
+
+<div class="form-card">
+    <h1 class="h3 mb-3">@L["login.title"]</h1>
+
+    @if (error is not null)
+    {
+        <div class="alert alert-danger">@L[error]</div>
+    }
+
+    <EditForm Model="Input" method="post" OnSubmit="LoginUser" FormName="login">
+        <div class="mb-3">
+            <label class="form-label" for="identifier">@L["f.identifier"]</label>
+            <InputText id="identifier" @bind-Value="Input.Identifier" class="form-control" autocomplete="username" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="password">@L["f.password"]</label>
+            <InputText id="password" type="password" @bind-Value="Input.Password" class="form-control" autocomplete="current-password" />
+        </div>
+        <div class="form-check mb-3">
+            <InputCheckbox id="remember" @bind-Value="Input.RememberMe" class="form-check-input" />
+            <label class="form-check-label" for="remember">@L["f.remember"]</label>
+        </div>
+        <button type="submit" class="btn btn-primary w-100">@L["btn.login"]</button>
+    </EditForm>
+
+    <div class="mt-3 d-flex flex-column gap-1">
+        <a href="/forgot-password">@L["login.forgot"]</a>
+        <span>@L["login.parent"] <a href="/parent/claim">@L["claim.title"]</a></span>
+        <span>@L["login.noaccount"] <a href="/register">@L["nav.register"]</a></span>
+    </div>
+</div>
+
+@code {
+    private string? error;
+
+    [SupplyParameterFromForm] private LoginInput Input { get; set; } = new();
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    private async Task LoginUser()
+    {
+        var identifier = Input.Identifier?.Trim() ?? "";
+        var password = Input.Password ?? "";
+        if (identifier.Length == 0 || password.Length == 0) { error = "err.login"; return; }
+
+        // Email, or a phone number (parents log in with the phone; one phone can in rare cases match two accounts).
+        List<AppUser> candidates;
+        if (identifier.Contains('@'))
+        {
+            var normalized = UserManager.NormalizeEmail(identifier);
+            candidates = await Db.Users.Where(u => u.NormalizedEmail == normalized).ToListAsync();
+        }
+        else
+        {
+            var phone = PhoneNumbers.Normalize(identifier);
+            candidates = phone is null ? [] : await Db.Users.Where(u => u.PhoneNumber == phone).ToListAsync();
+        }
+
+        var locked = false;
+        foreach (var user in candidates)
+        {
+            var result = await SignInManager.PasswordSignInAsync(user, password, Input.RememberMe, lockoutOnFailure: true);
+            if (result.Succeeded)
+            {
+                Nav.NavigateTo(Destination(user), forceLoad: true);
+                return;
+            }
+            locked |= result.IsLockedOut;
+        }
+        error = locked ? "err.lockout" : "err.login";
+    }
+
+    private string Destination(AppUser user)
+    {
+        if (!string.IsNullOrEmpty(ReturnUrl) && ReturnUrl[0] == '/' && !ReturnUrl.StartsWith("//") && !ReturnUrl.StartsWith("/\\"))
+            return ReturnUrl;
+        return user.AccountType == AccountType.Parent ? "/parent" : "/groups";
+    }
+
+    private sealed class LoginInput
+    {
+        public string? Identifier { get; set; }
+        public string? Password { get; set; }
+        public bool RememberMe { get; set; }
+    }
+}

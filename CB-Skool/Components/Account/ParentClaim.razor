@@ -1,0 +1,84 @@
+@page "/parent/claim"
+@inject RegistrationService Registration
+@inject SignInManager<AppUser> SignInManager
+@inject NavigationManager Nav
+
+<PageTitle>@L["claim.title"]</PageTitle>
+
+<div class="form-card">
+    <h1 class="h3 mb-2">@L["claim.title"]</h1>
+    <p class="text-muted">@L["claim.lead"]</p>
+
+    @if (errors.Count > 0)
+    {
+        <div class="alert alert-danger">
+            <ul class="mb-0">
+                @foreach (var e in errors)
+                {
+                    <li>@L[e]</li>
+                }
+            </ul>
+            @if (errors.Contains("err.claimed"))
+            {
+                <a href="/login">@L["nav.login"]</a>
+            }
+        </div>
+    }
+
+    <EditForm Model="Input" method="post" OnSubmit="Submit" FormName="parent-claim">
+        <div class="mb-3">
+            <label class="form-label" for="phone">@L["f.phone"]</label>
+            <InputText id="phone" type="tel" @bind-Value="Input.Phone" class="form-control" dir="ltr" autocomplete="tel" />
+            <div class="form-text">@L["f.phone.hint"]</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="name">@L["f.name"]</label>
+            <InputText id="name" @bind-Value="Input.Name" class="form-control" autocomplete="name" />
+            <div class="form-text">@L["claim.name.hint"]</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="email">@L["f.email"]</label>
+            <InputText id="email" type="email" @bind-Value="Input.Email" class="form-control" autocomplete="email" />
+            <div class="form-text">@L["f.email.hint"]</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="password">@L["f.password"]</label>
+            <InputText id="password" type="password" @bind-Value="Input.Password" class="form-control" autocomplete="new-password" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="confirm">@L["f.confirm"]</label>
+            <InputText id="confirm" type="password" @bind-Value="Input.ConfirmPassword" class="form-control" autocomplete="new-password" />
+        </div>
+        <button type="submit" class="btn btn-primary w-100">@L["btn.claim"]</button>
+    </EditForm>
+</div>
+
+@code {
+    private List<string> errors = [];
+
+    [SupplyParameterFromForm] private ClaimInput Input { get; set; } = new();
+
+    private async Task Submit()
+    {
+        var result = await Registration.ClaimParentAsync(new ClaimRequest(
+            Input.Phone, Input.Name, Input.Email, Input.Password, Input.ConfirmPassword, L.Lang));
+
+        if (!result.Succeeded)
+        {
+            errors = result.Errors;
+            return;
+        }
+
+        await SignInManager.SignInAsync(result.User!, isPersistent: false);
+        Nav.NavigateTo("/parent", forceLoad: true);
+    }
+
+    private sealed class ClaimInput
+    {
+        public string? Phone { get; set; }
+        public string? Name { get; set; }
+        public string? Email { get; set; }
+        public string? Password { get; set; }
+        public string? ConfirmPassword { get; set; }
+    }
+}

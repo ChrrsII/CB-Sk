@@ -1,23 +1,38 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
+@inject NavigationManager Nav
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
+<header class="navbar navbar-expand bg-white border-bottom px-3">
+    <a class="navbar-brand fw-bold text-primary" href="/">@L["brand"]</a>
+    <div class="ms-auto d-flex align-items-center gap-3">
+        <a class="text-decoration-none" href="@LanguageUrl">@L["nav.language"]</a>
+        <AuthorizeView>
+            <Authorized>
+                <span class="text-muted d-none d-sm-inline">@context.User.FindFirst("display_name")?.Value</span>
+                <form action="/logout" method="post" class="m-0">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="returnUrl" value="/" />
+                    <button type="submit" class="btn btn-outline-secondary btn-sm">@L["nav.logout"]</button>
+                </form>
+            </Authorized>
+            <NotAuthorized>
+                <a class="btn btn-outline-primary btn-sm" href="/login">@L["nav.login"]</a>
+                <a class="btn btn-primary btn-sm" href="/register">@L["nav.register"]</a>
+            </NotAuthorized>
+        </AuthorizeView>
     </div>
+</header>
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
-
-        <article class="content px-4">
-            @Body
-        </article>
-    </main>
-</div>
+<main class="container py-4">
+    @Body
+</main>
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
+    @L["err.generic"]
+    <a href="." class="reload">@L["brand"]</a>
     <span class="dismiss">🗙</span>
 </div>
+
+@code {
+    private string LanguageUrl =>
+        $"/culture?lang={(L.Lang == "ar" ? "en" : "ar")}&returnUrl={Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri))}";
+}
