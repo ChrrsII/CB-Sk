@@ -1,0 +1,140 @@
+@page "/register"
+@inject RegistrationService Registration
+@inject SignInManager<AppUser> SignInManager
+@inject NavigationManager Nav
+
+<PageTitle>@L["reg.title"]</PageTitle>
+
+<div class="form-card">
+@if (accountType is null)
+{
+    <h1 class="h3 mb-3">@L["reg.title"]</h1>
+    <p class="text-muted">@L["reg.choose"]</p>
+    <div class="row g-3">
+        <div class="col-12"><a class="choice-card" href="/register?type=student">@L["reg.student"]</a></div>
+        <div class="col-12"><a class="choice-card" href="/register?type=teacher">@L["reg.teacher"]</a></div>
+        <div class="col-12"><a class="choice-card" href="/parent/claim">@L["reg.parent"]</a></div>
+    </div>
+    <p class="mt-3">@L["reg.haveaccount"] <a href="/login">@L["nav.login"]</a></p>
+}
+else
+{
+    <h1 class="h3 mb-3">@(accountType == AccountType.Student ? L["reg.student.title"] : L["reg.teacher.title"])</h1>
+
+    @if (errors.Count > 0)
+    {
+        <div class="alert alert-danger mb-3">
+            <ul class="mb-0">
+                @foreach (var e in errors)
+                {
+                    <li>@L[e]</li>
+                }
+            </ul>
+        </div>
+    }
+
+    <EditForm Model="Input" method="post" OnSubmit="Submit" FormName="register">
+        <div class="mb-3">
+            <label class="form-label" for="name">@L["f.name"]</label>
+            <InputText id="name" @bind-Value="Input.Name" class="form-control" autocomplete="name" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="email">@L["f.email"]</label>
+            <InputText id="email" type="email" @bind-Value="Input.Email" class="form-control" autocomplete="email" />
+            <div class="form-text">@L["f.email.hint"]</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="phone">@L["f.phone"]</label>
+            <InputText id="phone" type="tel" @bind-Value="Input.Phone" class="form-control" autocomplete="tel" dir="ltr" />
+            <div class="form-text">@L["f.phone.hint"]</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="password">@L["f.password"]</label>
+            <InputText id="password" type="password" @bind-Value="Input.Password" class="form-control" autocomplete="new-password" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="confirm">@L["f.confirm"]</label>
+            <InputText id="confirm" type="password" @bind-Value="Input.ConfirmPassword" class="form-control" autocomplete="new-password" />
+        </div>
+
+        @if (accountType == AccountType.Student)
+        {
+            <fieldset class="border rounded p-3 mb-3">
+                <legend class="h6 px-2 float-none w-auto">@L["f.parent.section"]</legend>
+                <div class="mb-3">
+                    <label class="form-label" for="pname">@L["f.parent.name"]</label>
+                    <InputText id="pname" @bind-Value="Input.ParentName" class="form-control" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="pphone">@L["f.parent.phone"]</label>
+                    <InputText id="pphone" type="tel" @bind-Value="Input.ParentPhone" class="form-control" dir="ltr" />
+                    <div class="form-text">@L["f.phone.hint"]</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="prole">@L["f.parent.role"]</label>
+                    <InputSelect id="prole" @bind-Value="Input.ParentRole" class="form-select">
+                        <option value="Father">@L["role.father"]</option>
+                        <option value="Mother">@L["role.mother"]</option>
+                        <option value="Other">@L["role.other"]</option>
+                    </InputSelect>
+                </div>
+                <div class="mb-0">
+                    <label class="form-label" for="proletext">@L["f.parent.roletext"]</label>
+                    <InputText id="proletext" @bind-Value="Input.ParentRoleText" class="form-control" />
+                </div>
+            </fieldset>
+        }
+
+        <button type="submit" class="btn btn-primary w-100">@L["btn.register"]</button>
+    </EditForm>
+    <p class="mt-3">@L["reg.haveaccount"] <a href="/login">@L["nav.login"]</a></p>
+}
+</div>
+
+@code {
+    private List<string> errors = [];
+
+    [SupplyParameterFromQuery(Name = "type")] private string? Type { get; set; }
+    [SupplyParameterFromForm] private RegisterInput Input { get; set; } = new();
+
+    private AccountType? accountType => Type?.ToLowerInvariant() switch
+    {
+        "student" => AccountType.Student,
+        "teacher" => AccountType.Teacher,
+        _ => null
+    };
+
+    private async Task Submit()
+    {
+        if (accountType is null) return;
+
+        Enum.TryParse<ParentRole>(Input.ParentRole, out var role);
+        if (role == 0) role = ParentRole.Father;
+
+        var result = await Registration.RegisterAsync(new RegisterRequest(
+            accountType.Value, Input.Name, Input.Email, Input.Phone, Input.Password, Input.ConfirmPassword,
+            Input.ParentName, Input.ParentPhone, role, Input.ParentRoleText, L.Lang));
+
+        if (!result.Succeeded)
+        {
+            errors = result.Errors;
+            return;
+        }
+
+        await SignInManager.SignInAsync(result.User!, isPersistent: false);
+        Nav.NavigateTo("/groups", forceLoad: true);
+    }
+
+    private sealed class RegisterInput
+    {
+        public string? Name { get; set; }
+        public string? Email { get; set; }
+        public string? Phone { get; set; }
+        public string? Password { get; set; }
+        public string? ConfirmPassword { get; set; }
+        public string? ParentName { get; set; }
+        public string? ParentPhone { get; set; }
+        public string ParentRole { get; set; } = "Father";
+        public string? ParentRoleText { get; set; }
+    }
+}

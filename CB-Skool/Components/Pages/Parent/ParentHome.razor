@@ -1,0 +1,50 @@
+@page "/parent"
+@attribute [Authorize(Policy = "Parent")]
+@inject AppDbContext Db
+@inject AuthenticationStateProvider AuthProvider
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["parent.title"]</PageTitle>
+<h1>@L["parent.title"]</h1>
+
+<h2 class="h5 mt-4">@L["parent.children"]</h2>
+@if (links.Count == 0)
+{
+    <p class="text-muted">@L["parent.empty"]</p>
+}
+else
+{
+    <ul class="list-group">
+        @foreach (var link in links)
+        {
+            <li class="list-group-item d-flex justify-content-between">
+                <strong>@link.Student!.DisplayName</strong>
+                <span class="text-muted">@L.Format("parent.roleline", RoleName(link))</span>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private List<StudentParentLink> links = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthProvider.GetAuthenticationStateAsync()).User;
+        var id = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (id is null) return;
+
+        links = await Db.StudentParentLinks
+            .Include(l => l.Student)
+            .Where(l => l.ParentId == id && l.RemovedUtc == null)
+            .OrderBy(l => l.Student!.DisplayName)
+            .ToListAsync();
+    }
+
+    private string RoleName(StudentParentLink l) => l.ParentRole switch
+    {
+        ParentRole.Father => L["role.father"],
+        ParentRole.Mother => L["role.mother"],
+        _ => string.IsNullOrWhiteSpace(l.ParentRoleText) ? L["role.other"] : l.ParentRoleText
+    };
+}

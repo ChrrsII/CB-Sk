@@ -1,0 +1,31 @@
+using Microsoft.AspNetCore.Identity;
+
+namespace CB_Skool.Data;
+
+public enum AccountType
+{
+    Teacher = 1,
+    Student = 2,
+    Parent = 3
+}
+
+/// <summary>
+/// One account per person. The group role (Teacher, Assistant, Student) is stored per group later;
+/// AccountType is only what the person chose at registration.
+/// Phone is kept in IdentityUser.PhoneNumber in +20 format.
+/// </summary>
+public class AppUser : IdentityUser
+{
+    public string DisplayName { get; set; } = "";
+    public AccountType AccountType { get; set; }
+    public string Language { get; set; } = "ar";
+    public string TimeZone { get; set; } = "Africa/Cairo";
+
+    /// <summary>
+    /// False for a parent account created automatically from a student's form, until the parent
+    /// sets a password and an email on the first visit.
+    /// </summary>
+    public bool IsClaimed { get; set; } = true;
+
+    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+}
