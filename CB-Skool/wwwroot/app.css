@@ -66,3 +66,40 @@ h1:focus {
 .group-card:hover {
     border-color: #0d6efd;
 }
+
+.bell-badge {
+    position: absolute;
+    top: -6px;
+    inset-inline-end: -10px;
+    font-size: .65rem;
+}
+
+.chat-layout .chat-messages {
+    height: 50vh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+}
+
+.chat-bubble {
+    max-width: 75%;
+    padding: .5rem .75rem;
+    border-radius: .75rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.chat-bubble-mine {
+    background: #0d6efd;
+    color: #fff;
+}
+
+.chat-bubble-theirs {
+    background: #e9ecef;
+}
+
+.chat-time {
+    font-size: .7rem;
+    opacity: .7;
+    margin-top: .15rem;
+}

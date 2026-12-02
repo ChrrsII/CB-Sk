@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = "Member")]
 @inject AppDbContext Db
 @inject AuthenticationStateProvider AuthProvider
+@inject ChatService Chat
 @using System.Globalization
 @using Microsoft.EntityFrameworkCore
 
@@ -33,6 +34,10 @@ else
     @if (viewerId == UserId)
     {
         <a class="btn btn-outline-primary btn-sm mb-3" href="/settings/account">@L["profile.edit"]</a>
+    }
+    else if (canMessage)
+    {
+        <a class="btn btn-primary btn-sm mb-3" href="/chat?with=@UserId">@L["chat.message"]</a>
     }
 
     <p>@(string.IsNullOrWhiteSpace(profile.Bio) ? L["profile.nobio"] : profile.Bio)</p>
@@ -89,6 +94,7 @@ else
     private List<SharedGroup> shared = [];
     private StudentParentLink? parentLink;
     private bool isStaffOfStudent;
+    private bool canMessage;
     private bool loaded;
     private string? viewerId;
 
@@ -113,6 +119,7 @@ else
         // You may open your own profile, or the profile of someone who shares a group with you.
         if (viewerId != UserId && shared.Count == 0) { loaded = true; return; }
         profile = user;
+        canMessage = viewerId != UserId && await Chat.CanMessageAsync(viewerId, UserId);
 
         // Teacher and Assistant see the linked parent of a student they teach.
         isStaffOfStudent = shared.Any(s => s.TheirRole == GroupRole.Student && s.ViewerRole is GroupRole.Teacher or GroupRole.Assistant);

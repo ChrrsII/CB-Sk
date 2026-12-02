@@ -1,0 +1,64 @@
+@rendermode NoPrerender
+@implements IDisposable
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject ChatService Chat
+@inject LiveEvents Live
+@inject AuthenticationStateProvider AuthProvider
+@using Microsoft.EntityFrameworkCore
+
+<a class="position-relative text-decoration-none" href="/chat" title="@L["nav.chat"]">
+    💬
+    @if (chatUnread > 0)
+    {
+        <span class="badge rounded-pill text-bg-danger bell-badge">@chatUnread</span>
+    }
+</a>
+<a class="position-relative text-decoration-none" href="/notifications" title="@L["nav.notifications"]">
+    🔔
+    @if (notifUnread > 0)
+    {
+        <span class="badge rounded-pill text-bg-danger bell-badge">@notifUnread</span>
+    }
+</a>
+
+@code {
+    private static readonly IComponentRenderMode NoPrerender = new InteractiveServerRenderMode(prerender: false);
+
+    private string? me;
+    private int notifUnread;
+    private int chatUnread;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var principal = (await AuthProvider.GetAuthenticationStateAsync()).User;
+        me = principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (me is null) return;
+
+        Live.UserChanged += OnLive;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (me is null) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        notifUnread = await db.Notifications.CountAsync(n => n.RecipientId == me && n.ReadUtc == null);
+        chatUnread = await Chat.UnreadCountAsync(me);
+    }
+
+    private void OnLive(string userId)
+    {
+        if (userId != me) return;
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                await LoadAsync();
+                StateHasChanged();
+            }
+            catch (Exception) { /* the circuit closed */ }
+        });
+    }
+
+    public void Dispose() => Live.UserChanged -= OnLive;
+}

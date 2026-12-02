@@ -9,6 +9,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<Group> Groups => Set<Group>();
     public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
+    public DbSet<NotificationSetting> NotificationSettings => Set<NotificationSetting>();
+    public DbSet<GroupChatSetting> GroupChatSettings => Set<GroupChatSetting>();
+    public DbSet<UserBlock> UserBlocks => Set<UserBlock>();
+    public DbSet<Conversation> Conversations => Set<Conversation>();
+    public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
+    public DbSet<Payment> Payments => Set<Payment>();
+    public DbSet<Subscription> Subscriptions => Set<Subscription>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -71,6 +78,53 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
         {
             e.Property(x => x.Type).HasMaxLength(50);
             e.HasIndex(x => new { x.RecipientId, x.ReadUtc });
+            e.HasIndex(x => new { x.RecipientId, x.GroupId });
+        });
+
+        b.Entity<NotificationSetting>(e =>
+        {
+            e.Property(x => x.Type).HasMaxLength(50);
+            e.HasIndex(x => new { x.UserId, x.Type, x.StudentId }).IsUnique();
+        });
+
+        b.Entity<GroupChatSetting>(e =>
+        {
+            e.HasIndex(x => new { x.UserId, x.GroupId }).IsUnique();
+        });
+
+        b.Entity<UserBlock>(e =>
+        {
+            e.HasIndex(x => new { x.UserId, x.BlockedUserId }).IsUnique();
+        });
+
+        b.Entity<Conversation>(e =>
+        {
+            e.Property(x => x.LastMessageBody).HasMaxLength(200);
+            e.HasIndex(x => new { x.UserAId, x.UserBId }).IsUnique();
+            e.HasIndex(x => x.UserBId);
+        });
+
+        b.Entity<ChatMessage>(e =>
+        {
+            e.Property(x => x.Body).HasMaxLength(2000);
+            e.HasOne(x => x.Conversation).WithMany(c => c.Messages).HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.ConversationId, x.CreatedUtc });
+        });
+
+        b.Entity<Payment>(e =>
+        {
+            e.Property(x => x.Provider).HasMaxLength(30);
+            e.Property(x => x.ProviderRef).HasMaxLength(100);
+            e.Property(x => x.Currency).HasMaxLength(3);
+            e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(x => new { x.StudentId, x.CreatedUtc });
+        });
+
+        b.Entity<Subscription>(e =>
+        {
+            e.Property(x => x.Currency).HasMaxLength(3);
+            e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(x => new { x.StudentId, x.Status });
         });
     }
 }

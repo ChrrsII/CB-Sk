@@ -186,6 +186,10 @@ public class RegistrationService(UserManager<AppUser> users, AppDbContext db)
         db.GroupMembers.RemoveRange(db.GroupMembers.Where(m => m.UserId == user.Id));
         db.StudentParentLinks.RemoveRange(db.StudentParentLinks.Where(l => l.StudentId == user.Id));
         db.Notifications.RemoveRange(db.Notifications.Where(n => n.RecipientId == user.Id || n.StudentId == user.Id));
+        db.NotificationSettings.RemoveRange(db.NotificationSettings.Where(x => x.UserId == user.Id));
+        db.GroupChatSettings.RemoveRange(db.GroupChatSettings.Where(x => x.UserId == user.Id));
+        db.UserBlocks.RemoveRange(db.UserBlocks.Where(x => x.UserId == user.Id || x.BlockedUserId == user.Id));
+        db.Conversations.RemoveRange(db.Conversations.Where(c => c.UserAId == user.Id || c.UserBId == user.Id)); // messages cascade
         await db.SaveChangesAsync();
 
         var result = await users.DeleteAsync(user);

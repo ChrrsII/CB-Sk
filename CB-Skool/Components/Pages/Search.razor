@@ -1,0 +1,79 @@
+@page "/search"
+@attribute [Authorize(Policy = "Member")]
+@inject AppDbContext Db
+@inject AuthenticationStateProvider AuthProvider
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["search.title"]</PageTitle>
+
+<div class="form-card" style="max-width: 720px">
+    <h1 class="h3 mb-3">@L["search.title"]</h1>
+
+    <form method="get" action="/search" class="d-flex gap-2 mb-2">
+        <input type="search" name="q" value="@Q" class="form-control" placeholder="@L["search.placeholder"]" autofocus />
+        <button type="submit" class="btn btn-primary">@L["search.title"]</button>
+    </form>
+    <p class="text-muted small">@L["search.scope"]</p>
+
+    @if (!string.IsNullOrWhiteSpace(Q))
+    {
+        @if (Q.Trim().Length < 2)
+        {
+            <p class="text-muted">@L["search.short"]</p>
+        }
+        else
+        {
+            <h2 class="h5 mt-4">@L["search.members"]</h2>
+            @if (people.Count == 0)
+            {
+                <p class="text-muted">@L["search.none"]</p>
+            }
+            else
+            {
+                <div class="list-group">
+                    @foreach (var p in people)
+                    {
+                        <a class="list-group-item list-group-item-action" href="/u/@p.UserId">
+                            <div class="d-flex justify-content-between align-items-center gap-2">
+                                <strong>@p.Name</strong>
+                                <span class="small text-muted">@string.Join(" · ", p.Groups)</span>
+                            </div>
+                        </a>
+                    }
+                </div>
+            }
+        }
+    }
+</div>
+
+@code {
+    private sealed record Person(string UserId, string Name, List<string> Groups);
+
+    [SupplyParameterFromQuery(Name = "q")] private string? Q { get; set; }
+
+    private List<Person> people = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var term = Q?.Trim();
+        if (string.IsNullOrEmpty(term) || term.Length < 2) return;
+
+        var me = (await AuthProvider.GetAuthenticationStateAsync()).User
+            .FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value;
+
+        // Members of the groups I am in, matched by name.
+        var myGroups = Db.GroupMembers.Where(m => m.UserId == me && m.Status == GroupMemberStatus.Active).Select(m => m.GroupId);
+        var rows = await Db.GroupMembers
+            .Where(m => myGroups.Contains(m.GroupId) && m.Status == GroupMemberStatus.Active && m.UserId != me
+                        && m.User!.AccountType != AccountType.Parent && m.User.DisplayName.Contains(term))
+            .Select(m => new { m.UserId, m.User!.DisplayName, GroupName = m.Group!.Name })
+            .Take(200)
+            .ToListAsync();
+
+        people = rows.GroupBy(r => r.UserId)
+            .Select(g => new Person(g.Key, g.First().DisplayName, g.Select(x => x.GroupName).Distinct().ToList()))
+            .OrderBy(p => p.Name)
+            .Take(50)
+            .ToList();
+    }
+}

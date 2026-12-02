@@ -1,0 +1,129 @@
+@page "/settings/payments"
+@attribute [Authorize(Policy = "Student")]
+@inject AppDbContext Db
+@inject AuthenticationStateProvider AuthProvider
+@inject NavigationManager Nav
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["pay.title"]</PageTitle>
+
+<div class="form-card" style="max-width: 800px">
+    <SettingsNav />
+    <h1 class="h3 mb-4">@L["pay.title"]</h1>
+
+    <h2 class="h5">@L["pay.subs"]</h2>
+    @if (subs.Count == 0)
+    {
+        <p class="text-muted">@L["pay.nosubs"]</p>
+    }
+    else
+    {
+        <div class="table-responsive mb-4">
+            <table class="table align-middle">
+                <thead>
+                    <tr>
+                        <th>@L["pay.group"]</th>
+                        <th>@L["pay.amount"]</th>
+                        <th>@L["pay.next"]</th>
+                        <th>@L["pay.status"]</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in subs)
+                    {
+                        var id = s.Id;
+                        <tr>
+                            <td>@s.Group!.Name</td>
+                            <td>@Money(s.PriceMinor, s.Currency)</td>
+                            <td>@(s.NextDueUtc is { } d && s.Status != SubscriptionStatus.Cancelled ? Date(d) : "—")</td>
+                            <td>@L["pay.sub." + s.Status]</td>
+                            <td>
+                                @if (s.Status != SubscriptionStatus.Cancelled)
+                                {
+                                    <form method="post" @formname="@($"cancel-sub-{id}")" @onsubmit="() => CancelAsync(id)">
+                                        <AntiforgeryToken />
+                                        <button type="submit" class="btn btn-outline-danger btn-sm">@L["btn.cancelsub"]</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <h2 class="h5">@L["pay.history"]</h2>
+    @if (payments.Count == 0)
+    {
+        <p class="text-muted">@L["pay.nohistory"]</p>
+    }
+    else
+    {
+        <div class="table-responsive mb-4">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>@L["pay.date"]</th>
+                        <th>@L["pay.group"]</th>
+                        <th>@L["pay.amount"]</th>
+                        <th>@L["pay.method"]</th>
+                        <th>@L["pay.status"]</th>
+                        <th>@L["pay.ref"]</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var p in payments)
+                    {
+                        <tr>
+                            <td>@Date(p.PaidUtc ?? p.CreatedUtc)</td>
+                            <td>@p.Group!.Name</td>
+                            <td>@Money(p.GrossMinor, p.Currency)</td>
+                            <td>@p.Provider</td>
+                            <td>@L["pay.status." + p.Status]</td>
+                            <td dir="ltr">@p.ProviderRef</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <p class="text-muted small">@L["pay.methods.note"]</p>
+</div>
+
+@code {
+    private string me = "";
+    private List<Subscription> subs = [];
+    private List<Payment> payments = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var principal = (await AuthProvider.GetAuthenticationStateAsync()).User;
+        me = principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value;
+
+        subs = await Db.Subscriptions.Include(s => s.Group)
+            .Where(s => s.StudentId == me).OrderByDescending(s => s.CreatedUtc).ToListAsync();
+        payments = await Db.Payments.Include(p => p.Group)
+            .Where(p => p.StudentId == me).OrderByDescending(p => p.CreatedUtc).Take(100).ToListAsync();
+    }
+
+    private async Task CancelAsync(int id)
+    {
+        // Only the student's own subscription. The provider-side cancel is added with the payment integration.
+        var sub = await Db.Subscriptions.FirstOrDefaultAsync(s => s.Id == id && s.StudentId == me);
+        if (sub is not null)
+        {
+            sub.Status = SubscriptionStatus.Cancelled;
+            await Db.SaveChangesAsync();
+        }
+        Nav.NavigateTo("/settings/payments", forceLoad: true);
+    }
+
+    private static string Money(long minor, string currency) =>
+        (minor / 100m).ToString("N2", CultureInfo.InvariantCulture) + " " + currency;
+
+    private static string Date(DateTime utc) => utc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+}
