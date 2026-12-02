@@ -1,4 +1,5 @@
 using System.Globalization;
+using CB_Skool.Data;
 
 namespace CB_Skool.Services;
 
@@ -17,6 +18,20 @@ public class Loc
 
     public string this[string key] =>
         Texts.TryGetValue(key, out var t) ? (Lang == "en" ? t.En : t.Ar) : key;
+
+    public string GroupRoleName(GroupRole role) => role switch
+    {
+        GroupRole.Teacher => this["role.teacher"],
+        GroupRole.Assistant => this["role.assistant"],
+        _ => this["role.student"]
+    };
+
+    public string ParentRoleName(ParentRole role, string? text) => role switch
+    {
+        ParentRole.Father => this["role.father"],
+        ParentRole.Mother => this["role.mother"],
+        _ => string.IsNullOrWhiteSpace(text) ? this["role.other"] : text
+    };
 
     public string Format(string key, params object[] args) => string.Format(this[key], args);
 
@@ -118,6 +133,21 @@ public class Loc
         ["parent.children"] = ("Linked children", "الأبناء المرتبطون"),
         ["parent.empty"] = ("No children are linked to this account yet.", "لا يوجد أبناء مرتبطون بهذا الحساب بعد."),
         ["parent.roleline"] = ("You are: {0}", "صلتك: {0}"),
+        ["role.teacher"] = ("Teacher", "معلم"),
+        ["role.assistant"] = ("Assistant", "مساعد"),
+        ["role.student"] = ("Student", "طالب"),
+        ["groups.members"] = ("{0} members", "{0} عضو"),
+        ["groups.owner"] = ("Owner", "المالك"),
+        ["profile.title"] = ("Profile", "الملف الشخصي"),
+        ["profile.since"] = ("Member since {0}", "عضو منذ {0}"),
+        ["profile.city"] = ("City", "المدينة"),
+        ["profile.nobio"] = ("No bio yet.", "لا توجد نبذة بعد."),
+        ["profile.groups"] = ("Groups in common", "المجموعات المشتركة"),
+        ["profile.parent"] = ("Parent (visible to teachers and assistants only)", "ولي الأمر (يظهر للمعلمين والمساعدين فقط)"),
+        ["profile.parent.none"] = ("No parent is linked to this student.", "لا يوجد ولي أمر مرتبط بهذا الطالب."),
+        ["profile.parent.claimed"] = ("Account set up", "تم إعداد الحساب"),
+        ["profile.parent.unclaimed"] = ("Waiting for the parent's first visit", "في انتظار أول زيارة لولي الأمر"),
+        ["profile.parent.remove"] = ("Remove link", "إزالة الربط"),
         ["notfound"] = ("Page not found", "الصفحة غير موجودة"),
     };
 }

@@ -1,0 +1,133 @@
+@page "/u/{UserId}"
+@attribute [Authorize(Policy = "Member")]
+@inject AppDbContext Db
+@inject AuthenticationStateProvider AuthProvider
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+
+@if (!loaded)
+{
+    <p class="text-muted">…</p>
+}
+else if (profile is null)
+{
+    <PageTitle>@L["notfound"]</PageTitle>
+    <h1 class="h3">@L["notfound"]</h1>
+}
+else
+{
+    <PageTitle>@profile.DisplayName</PageTitle>
+
+    <div class="d-flex align-items-center gap-3 mb-4">
+        <div class="avatar">@Initial(profile.DisplayName)</div>
+        <div>
+            <h1 class="h3 mb-0">@profile.DisplayName</h1>
+            <div class="text-muted small">@L.Format("profile.since", profile.CreatedUtc.ToString("d MMMM yyyy", CultureInfo.CurrentUICulture))</div>
+            @if (!string.IsNullOrWhiteSpace(profile.City))
+            {
+                <div class="text-muted small">@L["profile.city"]: @profile.City</div>
+            }
+        </div>
+    </div>
+
+    <p>@(string.IsNullOrWhiteSpace(profile.Bio) ? L["profile.nobio"] : profile.Bio)</p>
+
+    <h2 class="h5 mt-4">@L["profile.groups"]</h2>
+    <ul class="list-group mb-4">
+        @foreach (var g in shared)
+        {
+            <li class="list-group-item d-flex justify-content-between align-items-center">
+                <a href="/g/@g.Slug">@g.Name</a>
+                <span class="badge text-bg-secondary">@L.GroupRoleName(g.TheirRole)</span>
+            </li>
+        }
+    </ul>
+
+    @if (isStaffOfStudent)
+    {
+        <div class="card">
+            <div class="card-header">@L["profile.parent"]</div>
+            <div class="card-body">
+                @if (parentLink is null)
+                {
+                    <p class="text-muted mb-0">@L["profile.parent.none"]</p>
+                }
+                else
+                {
+                    <dl class="row mb-3">
+                        <dt class="col-sm-4">@L["f.parent.name"]</dt>
+                        <dd class="col-sm-8">@parentLink.Parent!.DisplayName</dd>
+                        <dt class="col-sm-4">@L["f.parent.role"]</dt>
+                        <dd class="col-sm-8">@L.ParentRoleName(parentLink.ParentRole, parentLink.ParentRoleText)</dd>
+                        <dt class="col-sm-4">@L["f.parent.phone"]</dt>
+                        <dd class="col-sm-8" dir="ltr">@parentLink.Parent.PhoneNumber</dd>
+                        <dd class="col-sm-8 offset-sm-4 text-muted small">
+                            @(parentLink.Parent.IsClaimed ? L["profile.parent.claimed"] : L["profile.parent.unclaimed"])
+                        </dd>
+                    </dl>
+                    <form method="post" @formname="remove-parent-link" @onsubmit="RemoveLink">
+                        <AntiforgeryToken />
+                        <button type="submit" class="btn btn-outline-danger btn-sm">@L["profile.parent.remove"]</button>
+                    </form>
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private sealed record SharedGroup(string Slug, string Name, GroupRole ViewerRole, GroupRole TheirRole);
+
+    [Parameter] public string UserId { get; set; } = "";
+
+    private AppUser? profile;
+    private List<SharedGroup> shared = [];
+    private StudentParentLink? parentLink;
+    private bool isStaffOfStudent;
+    private bool loaded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var viewer = (await AuthProvider.GetAuthenticationStateAsync()).User;
+        var viewerId = viewer.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (viewerId is null) { loaded = true; return; }
+
+        var user = await Db.Users.FirstOrDefaultAsync(u => u.Id == UserId && u.AccountType != AccountType.Parent);
+        if (user is null) { loaded = true; return; }
+
+        // Groups both people are active in.
+        var mine = Db.GroupMembers.Where(m => m.UserId == viewerId && m.Status == GroupMemberStatus.Active);
+        var theirs = Db.GroupMembers.Where(m => m.UserId == UserId && m.Status == GroupMemberStatus.Active);
+        shared = await (from a in mine
+                        join b in theirs on a.GroupId equals b.GroupId
+                        orderby a.Group!.Name
+                        select new SharedGroup(a.Group!.Slug, a.Group.Name, a.Role, b.Role))
+                        .ToListAsync();
+
+        // You may open your own profile, or the profile of someone who shares a group with you.
+        if (viewerId != UserId && shared.Count == 0) { loaded = true; return; }
+        profile = user;
+
+        // Teacher and Assistant see the linked parent of a student they teach.
+        isStaffOfStudent = shared.Any(s => s.TheirRole == GroupRole.Student && s.ViewerRole is GroupRole.Teacher or GroupRole.Assistant);
+        if (isStaffOfStudent)
+        {
+            parentLink = await Db.StudentParentLinks
+                .Include(l => l.Parent)
+                .FirstOrDefaultAsync(l => l.StudentId == UserId && l.RemovedUtc == null);
+        }
+        loaded = true;
+    }
+
+    private async Task RemoveLink()
+    {
+        // Rechecked on the server: OnInitializedAsync ran again for this request.
+        if (!isStaffOfStudent || parentLink is null) return;
+        parentLink.RemovedUtc = DateTime.UtcNow;
+        await Db.SaveChangesAsync();
+        parentLink = null;
+    }
+
+    private static string Initial(string name) =>
+        string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[..1].ToUpperInvariant();
+}

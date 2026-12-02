@@ -26,8 +26,26 @@ Password-reset emails are only written to the console log until a real sender re
 | P4 Parent first visit | `/parent/claim` | `Components/Account/ParentClaim.razor` |
 | P5 Forgot password | `/forgot-password` | `Components/Account/ForgotPassword.razor` |
 | P6 Reset password | `/reset-password` | `Components/Account/ResetPassword.razor` |
-| A1 My groups (placeholder) | `/groups` | `Components/Pages/Groups.razor` |
+| A1 My groups | `/groups` | `Components/Pages/Groups.razor` |
+| A2 Profile | `/u/{userId}` | `Components/Pages/Profile.razor` |
 | R1 Parent dashboard (placeholder, lists linked children) | `/parent` | `Components/Pages/Parent/ParentHome.razor` |
+
+## Step 2 (groups) so far: A1 and A2
+
+After pulling, add a migration for the new tables and columns (Package Manager Console):
+```
+Add-Migration Groups
+Update-Database
+```
+There is no Create group screen yet (A7), so to see a group on A1, insert one by hand in SQL Server Object Explorer (New Query on the `CBSK` database). Replace the email with a registered teacher or student:
+```sql
+DECLARE @u nvarchar(450) = (SELECT Id FROM AspNetUsers WHERE Email = 'teacher@example.com');
+INSERT INTO Groups (Slug, Name, Description, OwnerId, CreatedUtc)
+VALUES ('math-1', N'Math Grade 1', N'Weekly lessons and homework', @u, SYSUTCDATETIME());
+INSERT INTO GroupMembers (GroupId, UserId, Role, Status, JoinedUtc)
+VALUES (SCOPE_IDENTITY(), @u, 1, 1, SYSUTCDATETIME());   -- Role 1 = Teacher, Status 1 = Active
+```
+Add a student to the same group with `Role` 3 (Student) and a second `INSERT INTO GroupMembers`. A teacher then sees the student's linked parent on the student's profile. Group links (`/g/{slug}`) lead nowhere until the group screens are built.
 
 ## How it works
 
