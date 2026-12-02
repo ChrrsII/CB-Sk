@@ -2,7 +2,7 @@
 @attribute [Authorize(Policy = "Member")]
 @rendermode NoPrerender
 @implements IDisposable
-@inject ChatService Chat
+@inject ChatService ChatSvc
 @inject LiveEvents Live
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject AuthenticationStateProvider AuthProvider
@@ -122,7 +122,7 @@
         }
 
         Live.UserChanged += OnLive;
-        conversations = await Chat.ListAsync(me);
+        conversations = await ChatSvc.ListAsync(me);
 
         if (!string.IsNullOrEmpty(With)) await OpenAsync(With);
         else if (conversations.Count > 0) await OpenAsync(conversations[0].OtherId);
@@ -145,28 +145,28 @@
                 .Select(u => u.DisplayName).FirstOrDefaultAsync() ?? "?";
         }
 
-        messages = await Chat.MessagesAsync(me, otherId);
-        canSend = await Chat.CanMessageAsync(me, otherId);
-        blockedByMe = await Chat.IsBlockedByMeAsync(me, otherId);
-        conversations = await Chat.ListAsync(me);
+        messages = await ChatSvc.MessagesAsync(me, otherId);
+        canSend = await ChatSvc.CanMessageAsync(me, otherId);
+        blockedByMe = await ChatSvc.IsBlockedByMeAsync(me, otherId);
+        conversations = await ChatSvc.ListAsync(me);
     }
 
     private async Task SendAsync()
     {
         if (selectedId is null) return;
-        error = await Chat.SendAsync(me, selectedId, input);
+        error = await ChatSvc.SendAsync(me, selectedId, input);
         if (error is null)
         {
             input = "";
-            messages = await Chat.MessagesAsync(me, selectedId);
-            conversations = await Chat.ListAsync(me);
+            messages = await ChatSvc.MessagesAsync(me, selectedId);
+            conversations = await ChatSvc.ListAsync(me);
         }
     }
 
     private async Task BlockAsync()
     {
         if (selectedId is null) return;
-        await Chat.BlockAsync(me, selectedId);
+        await ChatSvc.BlockAsync(me, selectedId);
         blockedByMe = true;
         canSend = false;
     }
@@ -174,9 +174,9 @@
     private async Task UnblockAsync()
     {
         if (selectedId is null) return;
-        await Chat.UnblockAsync(me, selectedId);
+        await ChatSvc.UnblockAsync(me, selectedId);
         blockedByMe = false;
-        canSend = await Chat.CanMessageAsync(me, selectedId);
+        canSend = await ChatSvc.CanMessageAsync(me, selectedId);
     }
 
     // Another person sent something (or something changed for me): reload and, for a new incoming message, beep.
@@ -188,8 +188,8 @@
             try
             {
                 var before = messages.Count;
-                conversations = await Chat.ListAsync(me);
-                if (selectedId is not null) messages = await Chat.MessagesAsync(me, selectedId);
+                conversations = await ChatSvc.ListAsync(me);
+                if (selectedId is not null) messages = await ChatSvc.MessagesAsync(me, selectedId);
 
                 var incoming = messages.Count > before && messages.Count > 0 && messages[^1].SenderId != me;
                 if (incoming && soundOn) await JS.InvokeVoidAsync("cbBeep");
