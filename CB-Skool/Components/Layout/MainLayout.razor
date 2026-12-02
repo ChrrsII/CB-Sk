@@ -13,6 +13,7 @@
                 }
                 else
                 {
+                    <a class="text-decoration-none d-none d-sm-inline" href="/settings/account">@L["nav.settings"]</a>
                     <a class="text-decoration-none d-none d-sm-inline" href="@("/u/" + context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value)">@context.User.FindFirst("display_name")?.Value</a>
                 }
                 <form action="/logout" method="post" class="m-0">

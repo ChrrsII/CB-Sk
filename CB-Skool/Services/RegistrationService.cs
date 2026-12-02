@@ -136,6 +136,64 @@ public class RegistrationService(UserManager<AppUser> users, AppDbContext db)
         return updated.Succeeded ? new(parent, []) : new(null, updated.Errors.Select(e => e.Description).ToList());
     }
 
+    /// <summary>
+    /// Student changes the parent details (A3). Same phone: update the role only. New phone: the old link is
+    /// removed and the new number goes through the same find-or-create step as registration.
+    /// </summary>
+    public async Task<List<string>> ChangeParentAsync(AppUser student, string? parentName, string? parentPhone, ParentRole role, string? roleText)
+    {
+        var errors = new List<string>();
+        var name = parentName?.Trim() ?? "";
+        var phone = PhoneNumbers.Normalize(parentPhone);
+
+        if (name.Length == 0) errors.Add("err.parent_name");
+        if (phone is null) errors.Add("err.parent_phone");
+        else if (phone == student.PhoneNumber) errors.Add("err.parent_same");
+        if (role == ParentRole.Other && string.IsNullOrWhiteSpace(roleText)) errors.Add("err.parent_roletext");
+        if (errors.Count > 0) return errors;
+
+        var current = await db.StudentParentLinks.Include(l => l.Parent)
+            .FirstOrDefaultAsync(l => l.StudentId == student.Id && l.RemovedUtc == null);
+
+        if (current?.Parent?.PhoneNumber == phone)
+        {
+            current.ParentRole = role;
+            current.ParentRoleText = role == ParentRole.Other ? roleText?.Trim() : null;
+            if (!current.Parent.IsClaimed) current.Parent.DisplayName = name;
+            await db.SaveChangesAsync();
+            return [];
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync();
+        if (current is not null)
+        {
+            current.RemovedUtc = DateTime.UtcNow;
+            await db.SaveChangesAsync(); // before the new link: only one active link per student
+        }
+        var parent = await FindOrCreateParentAsync(phone!, name, student.Language);
+        if (!parent.Succeeded) return parent.Errors;
+        await LinkAsync(student, parent.User!, role, roleText);
+        await tx.CommitAsync();
+        return [];
+    }
+
+    /// <summary>Deletes a Teacher or Student account and its memberships. A group owner must delete or hand over the groups first.</summary>
+    public async Task<List<string>> DeleteAccountAsync(AppUser user)
+    {
+        if (await db.Groups.AnyAsync(g => g.OwnerId == user.Id)) return ["err.delete_owner"];
+
+        await using var tx = await db.Database.BeginTransactionAsync();
+        db.GroupMembers.RemoveRange(db.GroupMembers.Where(m => m.UserId == user.Id));
+        db.StudentParentLinks.RemoveRange(db.StudentParentLinks.Where(l => l.StudentId == user.Id));
+        db.Notifications.RemoveRange(db.Notifications.Where(n => n.RecipientId == user.Id || n.StudentId == user.Id));
+        await db.SaveChangesAsync();
+
+        var result = await users.DeleteAsync(user);
+        if (!result.Succeeded) return result.Errors.Select(e => e.Description).ToList();
+        await tx.CommitAsync();
+        return [];
+    }
+
     private async Task<ServiceResult> FindOrCreateParentAsync(string phone, string name, string language)
     {
         var parent = await FindParentAsync(phone);
@@ -177,7 +235,7 @@ public class RegistrationService(UserManager<AppUser> users, AppDbContext db)
     private Task<AppUser?> FindParentAsync(string phone) =>
         db.Users.FirstOrDefaultAsync(u => u.AccountType == AccountType.Parent && u.PhoneNumber == phone);
 
-    private async Task<bool> EmailTakenAsync(string email, string? exceptUserId = null)
+    public async Task<bool> EmailTakenAsync(string email, string? exceptUserId = null)
     {
         var normalized = users.NormalizeEmail(email);
         return await db.Users.AnyAsync(u => u.NormalizedEmail == normalized && u.Id != exceptUserId);
@@ -185,7 +243,7 @@ public class RegistrationService(UserManager<AppUser> users, AppDbContext db)
 
     private static string ParentUserName(string phone) => "p" + phone; // for example p+201012345678
 
-    private static bool IsValidEmail(string email) =>
+    public static bool IsValidEmail(string email) =>
         email.Length is > 0 and <= 254 && MailAddress.TryCreate(email, out var a) && a.Address == email;
 
     private static void ValidatePassword(string? password, string? confirm, List<string> errors)

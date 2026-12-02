@@ -1,0 +1,15 @@
+@if (Keys.Count > 0)
+{
+    <div class="alert alert-danger">
+        <ul class="mb-0">
+            @foreach (var k in Keys)
+            {
+                <li>@L[k]</li>
+            }
+        </ul>
+    </div>
+}
+
+@code {
+    [Parameter] public List<string> Keys { get; set; } = [];
+}
