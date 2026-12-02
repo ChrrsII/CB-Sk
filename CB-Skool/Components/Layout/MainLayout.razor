@@ -13,6 +13,10 @@
                 }
                 else
                 {
+                    <form action="/search" method="get" class="d-none d-md-block m-0">
+                        <input type="search" name="q" class="form-control form-control-sm" placeholder="@L["search.placeholder"]" />
+                    </form>
+                    <NotificationBell />
                     <a class="text-decoration-none d-none d-sm-inline" href="/settings/account">@L["nav.settings"]</a>
                     <a class="text-decoration-none d-none d-sm-inline" href="@("/u/" + context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value)">@context.User.FindFirst("display_name")?.Value</a>
                 }

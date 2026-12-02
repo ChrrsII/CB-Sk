@@ -1,0 +1,203 @@
+@page "/chat"
+@attribute [Authorize(Policy = "Member")]
+@rendermode NoPrerender
+@implements IDisposable
+@inject ChatService Chat
+@inject LiveEvents Live
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject AuthenticationStateProvider AuthProvider
+@inject IJSRuntime JS
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["chat.title"]</PageTitle>
+
+<div class="row g-3 chat-layout">
+    <div class="col-12 col-md-4">
+        <div class="list-group">
+            @if (conversations.Count == 0 && selectedId is null)
+            {
+                <div class="list-group-item text-muted">@L["chat.empty"]</div>
+            }
+            @foreach (var c in conversations)
+            {
+                var id = c.OtherId;
+                <button type="button" class="list-group-item list-group-item-action @(id == selectedId ? "active" : "")"
+                        @onclick="() => OpenAsync(id)">
+                    <div class="d-flex justify-content-between">
+                        <strong>@c.OtherName</strong>
+                        @if (c.Unread > 0)
+                        {
+                            <span class="badge text-bg-danger">@c.Unread</span>
+                        }
+                    </div>
+                    <div class="small text-truncate @(id == selectedId ? "" : "text-muted")">
+                        @(c.LastSenderId == me ? L["chat.you"] : "")@c.LastBody
+                    </div>
+                </button>
+            }
+        </div>
+    </div>
+
+    <div class="col-12 col-md-8">
+        @if (selectedId is null)
+        {
+            <p class="text-muted">@L["chat.pick"]</p>
+        }
+        else
+        {
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <strong>@selectedName</strong>
+                    @if (!blockedByMe)
+                    {
+                        <button type="button" class="btn btn-outline-danger btn-sm" @onclick="BlockAsync">@L["chat.block"]</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="UnblockAsync">@L["btn.unblock"]</button>
+                    }
+                </div>
+                <div class="card-body chat-messages">
+                    @foreach (var m in messages)
+                    {
+                        var mine = m.SenderId == me;
+                        <div class="d-flex @(mine ? "justify-content-end" : "justify-content-start") mb-2">
+                            <div class="chat-bubble @(mine ? "chat-bubble-mine" : "chat-bubble-theirs")">
+                                <div>@m.Body</div>
+                                <div class="chat-time">@TimeDisplay.ToUserTime(m.CreatedUtc, timeZone).ToString("d MMM HH:mm", CultureInfo.CurrentUICulture)</div>
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="card-footer">
+                    @if (error is not null)
+                    {
+                        <div class="text-danger small mb-2">@L[error]</div>
+                    }
+                    @if (canSend)
+                    {
+                        <form @onsubmit="SendAsync" @onsubmit:preventDefault class="d-flex gap-2">
+                            <input class="form-control" @bind="input" @bind:event="oninput" maxlength="2000"
+                                   placeholder="@L["chat.placeholder"]" autocomplete="off" />
+                            <button type="submit" class="btn btn-primary">@L["chat.send"]</button>
+                        </form>
+                    }
+                    else
+                    {
+                        <div class="text-muted small">@L["chat.cannot"]</div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private static readonly IComponentRenderMode NoPrerender = new InteractiveServerRenderMode(prerender: false);
+
+    [SupplyParameterFromQuery(Name = "with")] private string? With { get; set; }
+
+    private string me = "";
+    private string? timeZone;
+    private bool soundOn;
+    private List<ConversationItem> conversations = [];
+    private List<ChatMessage> messages = [];
+    private string? selectedId;
+    private string selectedName = "";
+    private bool canSend;
+    private bool blockedByMe;
+    private string input = "";
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var principal = (await AuthProvider.GetAuthenticationStateAsync()).User;
+        me = principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value;
+        timeZone = principal.FindFirst("time_zone")?.Value;
+
+        await using (var db = await DbFactory.CreateDbContextAsync())
+        {
+            soundOn = await db.Users.Where(u => u.Id == me).Select(u => u.ChatSoundAlert).FirstOrDefaultAsync();
+        }
+
+        Live.UserChanged += OnLive;
+        conversations = await Chat.ListAsync(me);
+
+        if (!string.IsNullOrEmpty(With)) await OpenAsync(With);
+        else if (conversations.Count > 0) await OpenAsync(conversations[0].OtherId);
+    }
+
+    private async Task OpenAsync(string otherId)
+    {
+        error = null;
+        selectedId = otherId;
+
+        var known = conversations.FirstOrDefault(c => c.OtherId == otherId);
+        if (known is not null)
+        {
+            selectedName = known.OtherName;
+        }
+        else
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            selectedName = await db.Users.Where(u => u.Id == otherId && u.AccountType != AccountType.Parent)
+                .Select(u => u.DisplayName).FirstOrDefaultAsync() ?? "?";
+        }
+
+        messages = await Chat.MessagesAsync(me, otherId);
+        canSend = await Chat.CanMessageAsync(me, otherId);
+        blockedByMe = await Chat.IsBlockedByMeAsync(me, otherId);
+        conversations = await Chat.ListAsync(me);
+    }
+
+    private async Task SendAsync()
+    {
+        if (selectedId is null) return;
+        error = await Chat.SendAsync(me, selectedId, input);
+        if (error is null)
+        {
+            input = "";
+            messages = await Chat.MessagesAsync(me, selectedId);
+            conversations = await Chat.ListAsync(me);
+        }
+    }
+
+    private async Task BlockAsync()
+    {
+        if (selectedId is null) return;
+        await Chat.BlockAsync(me, selectedId);
+        blockedByMe = true;
+        canSend = false;
+    }
+
+    private async Task UnblockAsync()
+    {
+        if (selectedId is null) return;
+        await Chat.UnblockAsync(me, selectedId);
+        blockedByMe = false;
+        canSend = await Chat.CanMessageAsync(me, selectedId);
+    }
+
+    // Another person sent something (or something changed for me): reload and, for a new incoming message, beep.
+    private void OnLive(string userId)
+    {
+        if (userId != me) return;
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                var before = messages.Count;
+                conversations = await Chat.ListAsync(me);
+                if (selectedId is not null) messages = await Chat.MessagesAsync(me, selectedId);
+
+                var incoming = messages.Count > before && messages.Count > 0 && messages[^1].SenderId != me;
+                if (incoming && soundOn) await JS.InvokeVoidAsync("cbBeep");
+                StateHasChanged();
+            }
+            catch (Exception) { /* the circuit closed while reloading */ }
+        });
+    }
+
+    public void Dispose() => Live.UserChanged -= OnLive;
+}

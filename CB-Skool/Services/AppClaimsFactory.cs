@@ -16,6 +16,7 @@ public class AppClaimsFactory(UserManager<AppUser> users, IOptions<IdentityOptio
         var identity = await base.GenerateClaimsAsync(user);
         identity.AddClaim(new Claim(AccountTypeClaim, user.AccountType.ToString()));
         identity.AddClaim(new Claim("display_name", user.DisplayName));
+        identity.AddClaim(new Claim("time_zone", user.TimeZone));
         return identity;
     }
 }

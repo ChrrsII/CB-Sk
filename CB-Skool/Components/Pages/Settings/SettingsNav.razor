@@ -1,0 +1,8 @@
+<ul class="nav nav-pills mb-4 flex-wrap">
+    <li class="nav-item"><NavLink class="nav-link" href="/settings/account">@L["settings.nav.account"]</NavLink></li>
+    <li class="nav-item"><NavLink class="nav-link" href="/settings/notifications">@L["settings.nav.notifications"]</NavLink></li>
+    <li class="nav-item"><NavLink class="nav-link" href="/settings/chat">@L["settings.nav.chat"]</NavLink></li>
+    <AuthorizeView Policy="Student">
+        <li class="nav-item"><NavLink class="nav-link" href="/settings/payments">@L["settings.nav.payments"]</NavLink></li>
+    </AuthorizeView>
+</ul>

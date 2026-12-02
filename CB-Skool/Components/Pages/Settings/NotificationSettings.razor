@@ -1,0 +1,77 @@
+@page "/settings/notifications"
+@attribute [Authorize(Policy = "Member")]
+@inject AppDbContext Db
+@inject AuthenticationStateProvider AuthProvider
+@inject NavigationManager Nav
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["notifset.title"]</PageTitle>
+
+<div class="form-card" style="max-width: 640px">
+    <SettingsNav />
+    <h1 class="h3 mb-2">@L["notifset.title"]</h1>
+    <p class="text-muted">@L["notifset.lead"]</p>
+
+    @if (Saved is not null)
+    {
+        <div class="alert alert-success">@L["settings.saved"]</div>
+    }
+
+    <form method="post" @formname="notification-settings" @onsubmit="Save">
+        <AntiforgeryToken />
+        <ul class="list-group mb-3">
+            @foreach (var type in types)
+            {
+                <li class="list-group-item">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="n-@type" name="enabled" value="@type" checked="@IsOn(type)" />
+                        <label class="form-check-label" for="n-@type">@L["notif.name." + type]</label>
+                    </div>
+                </li>
+            }
+        </ul>
+        <button type="submit" class="btn btn-primary">@L["btn.save"]</button>
+    </form>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext? Http { get; set; }
+    [SupplyParameterFromQuery] private string? Saved { get; set; }
+
+    private string me = "";
+    private string[] types = [];
+    private List<NotificationSetting> rows = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var principal = (await AuthProvider.GetAuthenticationStateAsync()).User;
+        me = principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value;
+        types = principal.HasClaim(AppClaimsFactory.AccountTypeClaim, "Teacher")
+            ? NotificationTypes.ForTeacher
+            : NotificationTypes.ForStudent;
+
+        rows = await Db.NotificationSettings.Where(s => s.UserId == me && s.StudentId == null).ToListAsync();
+    }
+
+    private bool IsOn(string type) => !rows.Any(r => r.Type == type && !r.IsEnabled);
+
+    private async Task Save()
+    {
+        var on = Http!.Request.Form["enabled"].ToList();
+        foreach (var type in types)
+        {
+            var want = on.Contains(type);
+            var row = rows.FirstOrDefault(r => r.Type == type);
+            if (row is null)
+            {
+                if (!want) Db.NotificationSettings.Add(new NotificationSetting { UserId = me, Type = type, IsEnabled = false });
+            }
+            else
+            {
+                row.IsEnabled = want;
+            }
+        }
+        await Db.SaveChangesAsync();
+        Nav.NavigateTo("/settings/notifications?saved=1", forceLoad: true);
+    }
+}

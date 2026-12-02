@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using CB_Skool.Components;
 using CB_Skool.Data;
 using CB_Skool.Services;
@@ -15,7 +16,9 @@ builder.Services.AddRazorComponents()
 // Database.
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
-builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlServer(connectionString));
+// A factory for long-lived interactive components (chat, bell) plus a scoped context for everything else (Identity, static pages).
+builder.Services.AddDbContextFactory<AppDbContext>(o => o.UseSqlServer(connectionString));
+builder.Services.AddScoped(sp => sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext());
 
 // Identity.
 builder.Services.AddCascadingAuthenticationState();
@@ -55,6 +58,7 @@ builder.Services.ConfigureApplicationCookie(o =>
 
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy("Member", p => p.RequireClaim(AppClaimsFactory.AccountTypeClaim, "Teacher", "Student"))
+    .AddPolicy("Student", p => p.RequireClaim(AppClaimsFactory.AccountTypeClaim, "Student"))
     .AddPolicy("Teacher", p => p.RequireClaim(AppClaimsFactory.AccountTypeClaim, "Teacher"))
     .AddPolicy("Parent", p => p.RequireClaim(AppClaimsFactory.AccountTypeClaim, "Parent"));
 
@@ -66,6 +70,9 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["Email:Host"]))
 else
     builder.Services.AddSingleton<IEmailSender<AppUser>, DevEmailSender>();
 builder.Services.AddScoped<RegistrationService>();
+builder.Services.AddSingleton<LiveEvents>();
+builder.Services.AddScoped<NotificationService>();
+builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<Loc>();
 
 var app = builder.Build();
@@ -113,6 +120,27 @@ app.MapGet("/culture", (string lang, string? returnUrl, HttpContext http) =>
         && (returnUrl.Length == 1 || (returnUrl[1] != '/' && returnUrl[1] != '\\'));
     return Results.LocalRedirect(local ? returnUrl! : "/");
 });
+
+// Opening a notification marks it read, then goes to its screen.
+app.MapGet("/notifications/{id:int}/open", async (int id, HttpContext http, AppDbContext db, LiveEvents live) =>
+{
+    var me = http.User.FindFirstValue(ClaimTypes.NameIdentifier);
+    if (me is null) return Results.Redirect("/login");
+
+    var n = await db.Notifications.FirstOrDefaultAsync(x => x.Id == id && x.RecipientId == me);
+    if (n is null) return Results.LocalRedirect("/notifications");
+
+    if (n.ReadUtc is null)
+    {
+        n.ReadUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        live.Notify(me);
+    }
+
+    var url = n.Url;
+    var local = !string.IsNullOrEmpty(url) && url[0] == '/' && (url.Length == 1 || (url[1] != '/' && url[1] != '\\'));
+    return Results.LocalRedirect(local ? url! : "/notifications");
+}).RequireAuthorization();
 
 app.MapPost("/logout", async ([FromForm] string? returnUrl, SignInManager<AppUser> signInManager) =>
 {

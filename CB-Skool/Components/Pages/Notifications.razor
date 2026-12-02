@@ -1,0 +1,120 @@
+@page "/notifications"
+@attribute [Authorize(Policy = "Member")]
+@inject AppDbContext Db
+@inject AuthenticationStateProvider AuthProvider
+@inject LiveEvents Live
+@inject NavigationManager Nav
+@using System.Globalization
+@using System.Text.Json
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["notifs.title"]</PageTitle>
+
+<div class="form-card" style="max-width: 720px">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="h3 mb-0">@L["notifs.title"]</h1>
+        <a class="text-decoration-none" href="/settings/notifications">@L["settings.nav.notifications"]</a>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <form method="get" action="/notifications" class="d-flex gap-2">
+            <select name="group" class="form-select form-select-sm">
+                <option value="">@L["notifs.allgroups"]</option>
+                @foreach (var g in groups)
+                {
+                    <option value="@g.Id" selected="@(Group == g.Id)">@g.Name</option>
+                }
+            </select>
+            <button type="submit" class="btn btn-outline-secondary btn-sm">@L["notifs.filter"]</button>
+        </form>
+
+        @if (unread > 0)
+        {
+            <span class="text-muted small">@L.Format("notifs.unread", unread)</span>
+            <form method="post" @formname="mark-all-read" @onsubmit="MarkAllAsync" class="ms-auto">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-primary btn-sm">@L["notifs.markall"]</button>
+            </form>
+        }
+    </div>
+
+    @if (items.Count == 0)
+    {
+        <p class="text-muted">@L["notifs.empty"]</p>
+    }
+    else
+    {
+        <div class="list-group">
+            @foreach (var n in items)
+            {
+                <a class="list-group-item list-group-item-action @(n.ReadUtc is null ? "fw-semibold" : "text-muted")"
+                   href="/notifications/@n.Id/open">
+                    <div class="d-flex justify-content-between gap-3">
+                        <span>
+                            @if (n.ReadUtc is null) { <span class="text-primary">●</span> }
+                            @TextOf(n)
+                        </span>
+                        <span class="small text-muted text-nowrap">@TimeDisplay.ToUserTime(n.CreatedUtc, timeZone).ToString("d MMM HH:mm", CultureInfo.CurrentUICulture)</span>
+                    </div>
+                </a>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private sealed record GroupOption(int Id, string Name);
+
+    [SupplyParameterFromQuery(Name = "group")] private int? Group { get; set; }
+
+    private string me = "";
+    private string? timeZone;
+    private List<Notification> items = [];
+    private List<GroupOption> groups = [];
+    private int unread;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var principal = (await AuthProvider.GetAuthenticationStateAsync()).User;
+        me = principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value;
+        timeZone = principal.FindFirst("time_zone")?.Value;
+
+        groups = await Db.GroupMembers
+            .Where(m => m.UserId == me && m.Status == GroupMemberStatus.Active)
+            .OrderBy(m => m.Group!.Name)
+            .Select(m => new GroupOption(m.GroupId, m.Group!.Name))
+            .ToListAsync();
+
+        var query = Db.Notifications.Where(n => n.RecipientId == me);
+        if (Group is not null) query = query.Where(n => n.GroupId == Group);
+
+        items = await query.OrderByDescending(n => n.CreatedUtc).Take(100).ToListAsync();
+        unread = await query.CountAsync(n => n.ReadUtc == null);
+    }
+
+    private async Task MarkAllAsync()
+    {
+        var now = DateTime.UtcNow;
+        await Db.Notifications.Where(n => n.RecipientId == me && n.ReadUtc == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.ReadUtc, now));
+        Live.Notify(me);
+        Nav.NavigateTo(Nav.Uri, forceLoad: true);
+    }
+
+    private string TextOf(Notification n)
+    {
+        var name = "";
+        if (!string.IsNullOrEmpty(n.DataJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(n.DataJson);
+                if (doc.RootElement.TryGetProperty("name", out var p)) name = p.GetString() ?? "";
+            }
+            catch (JsonException) { }
+        }
+
+        var key = "notif.text." + n.Type;
+        return L[key] == key ? n.Type : L.Format(key, name);
+    }
+}

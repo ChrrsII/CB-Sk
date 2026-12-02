@@ -29,7 +29,13 @@ Password-reset emails are only written to the console log until a real sender re
 | A1 My groups | `/groups` | `Components/Pages/Groups.razor` |
 | A2 Profile | `/u/{userId}` | `Components/Pages/Profile.razor` |
 | A3 Account settings | `/settings/account` | `Components/Pages/Settings/AccountSettings.razor` |
+| A4 Notification settings | `/settings/notifications` | `Components/Pages/Settings/NotificationSettings.razor` |
+| A5 Chat settings | `/settings/chat` | `Components/Pages/Settings/ChatSettings.razor` |
+| A6 My payments (Student) | `/settings/payments` | `Components/Pages/Settings/MyPayments.razor` |
 | A7 Create group (Teacher) | `/groups/new` | `Components/Pages/NewGroup.razor` |
+| A8 Chat | `/chat` | `Components/Pages/Chat.razor` |
+| A9 Notifications | `/notifications` | `Components/Pages/Notifications.razor` |
+| A10 Search (people) | `/search` | `Components/Pages/Search.razor` |
 | R1 Parent dashboard (placeholder, lists linked children) | `/parent` | `Components/Pages/Parent/ParentHome.razor` |
 
 ## Step 2 (groups) so far: A1, A2, A3 and A7
@@ -48,6 +54,17 @@ INSERT INTO GroupMembers (GroupId, UserId, Role, Status, JoinedUtc)
 VALUES (SCOPE_IDENTITY(), @u, 1, 1, SYSUTCDATETIME());   -- Role 1 = Teacher, Status 1 = Active
 ```
 Add a student to the same group with `Role` 3 (Student) and a second `INSERT INTO GroupMembers`. A teacher then sees the student's linked parent on the student's profile. Group links (`/g/{slug}`) lead nowhere until the group screens are built.
+
+### Notes on A4 to A10
+
+- **Chat (A8)** is one-to-one, text only (images need file storage). Teachers and assistants can chat with anyone in their groups, and any member can chat with them. Two students can chat only if the recipient chose "Everyone" for that group in A5. A blocked person cannot send. Parents never chat. Start a chat from a profile's Message button.
+- **Live updates:** the bell (chat and notification counts in the top bar) and the chat page update instantly through `LiveEvents`, an in-memory signal that works on one server. For several servers, replace it with a SignalR hub and a backplane. The chat sound is `wwwroot/chat.js`.
+- **Notifications (A9):** other screens create them with `NotificationService.AddAsync(...)`, which respects each user's A4 switches. Nothing creates member notifications until the later screens exist, so the list is empty for now. Opening one marks it read.
+- **Payments (A6)** reads the `Payments` and `Subscriptions` tables, which the payment-provider step will fill. Cancel only sets the status for now. Saved payment methods and receipts come with the providers.
+- **Search (A10)** searches people in your own groups. Posts and courses are added when those screens exist.
+- **Time zones:** times show in the user's time zone from A3 (the `time_zone` claim; log in again once to get it).
+
+After pulling, add a migration: `Add-Migration ChatBillingNotifications`, then `Update-Database`.
 
 ## How it works
 

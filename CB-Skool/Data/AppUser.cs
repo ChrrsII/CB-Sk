@@ -23,6 +23,9 @@ public class AppUser : IdentityUser
     public string? Bio { get; set; }
     public string? City { get; set; }
 
+    /// <summary>Play a sound when a chat message arrives while the chat page is open.</summary>
+    public bool ChatSoundAlert { get; set; } = true;
+
     /// <summary>
     /// False for a parent account created automatically from a student's form, until the parent
     /// sets a password and an email on the first visit.

@@ -1,0 +1,124 @@
+@page "/settings/chat"
+@attribute [Authorize(Policy = "Member")]
+@inject AppDbContext Db
+@inject AuthenticationStateProvider AuthProvider
+@inject ChatService Chat
+@inject NavigationManager Nav
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["chatset.title"]</PageTitle>
+
+<div class="form-card" style="max-width: 640px">
+    <SettingsNav />
+    <h1 class="h3 mb-3">@L["chatset.title"]</h1>
+
+    @if (Saved is not null)
+    {
+        <div class="alert alert-success">@L["settings.saved"]</div>
+    }
+
+    <form method="post" @formname="chat-settings" @onsubmit="Save">
+        <AntiforgeryToken />
+
+        <div class="form-check mb-4">
+            <input class="form-check-input" type="checkbox" id="sound" name="sound" value="1" checked="@soundOn" />
+            <label class="form-check-label" for="sound">@L["chatset.sound"]</label>
+        </div>
+
+        @if (studentGroups.Count > 0)
+        {
+            <h2 class="h5">@L["chatset.groups"]</h2>
+            <p class="text-muted small">@L["chatset.groups.hint"]</p>
+            @foreach (var g in studentGroups)
+            {
+                <div class="mb-3">
+                    <label class="form-label" for="aud-@g.GroupId">@g.Name</label>
+                    <select class="form-select" id="aud-@g.GroupId" name="aud-@g.GroupId">
+                        <option value="StaffOnly" selected="@(g.Audience == ChatAudience.StaffOnly)">@L["chatset.staffonly"]</option>
+                        <option value="Everyone" selected="@(g.Audience == ChatAudience.Everyone)">@L["chatset.everyone"]</option>
+                    </select>
+                </div>
+            }
+        }
+
+        <button type="submit" class="btn btn-primary">@L["btn.save"]</button>
+    </form>
+
+    <h2 class="h5 mt-5">@L["chatset.blocked"]</h2>
+    @if (blocked.Count == 0)
+    {
+        <p class="text-muted">@L["chatset.noblocked"]</p>
+    }
+    else
+    {
+        <ul class="list-group">
+            @foreach (var b in blocked)
+            {
+                var id = b.UserId;
+                <li class="list-group-item d-flex justify-content-between align-items-center">
+                    <span>@b.Name</span>
+                    <form method="post" @formname="@($"unblock-{id}")" @onsubmit="() => Unblock(id)">
+                        <AntiforgeryToken />
+                        <button type="submit" class="btn btn-outline-secondary btn-sm">@L["btn.unblock"]</button>
+                    </form>
+                </li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    private sealed record StudentGroup(int GroupId, string Name, ChatAudience Audience);
+
+    [CascadingParameter] private HttpContext? Http { get; set; }
+    [SupplyParameterFromQuery] private string? Saved { get; set; }
+
+    private string me = "";
+    private AppUser user = default!;
+    private bool soundOn;
+    private List<StudentGroup> studentGroups = [];
+    private List<BlockedUser> blocked = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var principal = (await AuthProvider.GetAuthenticationStateAsync()).User;
+        me = principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value;
+        user = (await Db.Users.FirstAsync(u => u.Id == me));
+        soundOn = user.ChatSoundAlert;
+
+        var memberships = await Db.GroupMembers
+            .Where(m => m.UserId == me && m.Status == GroupMemberStatus.Active && m.Role == GroupRole.Student)
+            .OrderBy(m => m.Group!.Name)
+            .Select(m => new { m.GroupId, m.Group!.Name })
+            .ToListAsync();
+        var settings = await Db.GroupChatSettings.Where(c => c.UserId == me).ToListAsync();
+        studentGroups = memberships
+            .Select(m => new StudentGroup(m.GroupId, m.Name,
+                settings.FirstOrDefault(c => c.GroupId == m.GroupId)?.WhoCanMessage ?? ChatAudience.StaffOnly))
+            .ToList();
+
+        blocked = await Chat.BlockedAsync(me);
+    }
+
+    private async Task Save()
+    {
+        var form = Http!.Request.Form;
+        user.ChatSoundAlert = form.ContainsKey("sound");
+
+        foreach (var g in studentGroups)
+        {
+            var want = form["aud-" + g.GroupId] == "Everyone" ? ChatAudience.Everyone : ChatAudience.StaffOnly;
+            var row = await Db.GroupChatSettings.FirstOrDefaultAsync(c => c.UserId == me && c.GroupId == g.GroupId);
+            if (row is null) Db.GroupChatSettings.Add(new GroupChatSetting { UserId = me, GroupId = g.GroupId, WhoCanMessage = want });
+            else row.WhoCanMessage = want;
+        }
+        await Db.SaveChangesAsync();
+        Nav.NavigateTo("/settings/chat?saved=1", forceLoad: true);
+    }
+
+    private async Task Unblock(string id)
+    {
+        await Chat.UnblockAsync(me, id);
+        Nav.NavigateTo("/settings/chat", forceLoad: true);
+    }
+}
