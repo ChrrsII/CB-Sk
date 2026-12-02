@@ -6,7 +6,7 @@ The product spec and the screen list (P1 to X5) are the planning documents; the 
 
 ## Run it
 
-1. Install the .NET 10 SDK and SQL Server LocalDB (or change `ConnectionStrings:DefaultConnection` in `appsettings.json`).
+1. Install the .NET 10 SDK and SQL Server Express (the default connection string uses the instance `localhost\SQLEXPRESS02`; change `ConnectionStrings:DefaultConnection` in `appsettings.json`).
 2. Create the first migration once, from the `CB-Skool` folder:
    ```
    dotnet tool install --global dotnet-ef
