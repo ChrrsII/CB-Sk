@@ -180,11 +180,13 @@
 
         if (isStudent && Parent is null)
         {
-            var link = await Db.StudentParentLinks.Include(l => l.Parent)
-                .FirstOrDefaultAsync(l => l.StudentId == user.Id && l.RemovedUtc == null);
+            var link = await Db.StudentParentLinks
+                .Where(l => l.StudentId == user.Id && l.RemovedUtc == null)
+                .Select(l => new { l.Parent!.DisplayName, l.Parent.PhoneNumber, l.ParentRole, l.ParentRoleText })
+                .FirstOrDefaultAsync();
             Parent = new ParentInput
             {
-                Name = link?.Parent?.DisplayName, Phone = link?.Parent?.PhoneNumber,
+                Name = link?.DisplayName, Phone = link?.PhoneNumber,
                 Role = (link?.ParentRole ?? ParentRole.Father).ToString(), RoleText = link?.ParentRoleText
             };
         }
