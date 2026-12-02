@@ -20,6 +20,8 @@ public class AppUser : IdentityUser
     public AccountType AccountType { get; set; }
     public string Language { get; set; } = "ar";
     public string TimeZone { get; set; } = "Africa/Cairo";
+    public string? Bio { get; set; }
+    public string? City { get; set; }
 
     /// <summary>
     /// False for a parent account created automatically from a student's form, until the parent
