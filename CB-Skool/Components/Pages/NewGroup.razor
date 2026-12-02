@@ -1,0 +1,109 @@
+@page "/groups/new"
+@attribute [Authorize(Policy = "Teacher")]
+@inject AppDbContext Db
+@inject AuthenticationStateProvider AuthProvider
+@inject NavigationManager Nav
+@using System.Text.RegularExpressions
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["group.new.title"]</PageTitle>
+
+<div class="form-card">
+    <h1 class="h3 mb-3">@L["group.new.title"]</h1>
+    <p class="text-muted">@L["group.new.note"]</p>
+
+    @if (errors.Count > 0)
+    {
+        <div class="alert alert-danger">
+            <ul class="mb-0">
+                @foreach (var e in errors)
+                {
+                    <li>@L[e]</li>
+                }
+            </ul>
+        </div>
+    }
+
+    <EditForm Model="Input" method="post" OnSubmit="Create" FormName="new-group">
+        <div class="mb-3">
+            <label class="form-label" for="name">@L["f.group.name"]</label>
+            <InputText id="name" @bind-Value="Input.Name" class="form-control" maxlength="100" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="slug">@L["f.group.slug"]</label>
+            <InputText id="slug" @bind-Value="Input.Slug" class="form-control" dir="ltr" maxlength="40" />
+            <div class="form-text">@L["f.group.slug.hint"]</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="desc">@L["f.group.desc"]</label>
+            <InputTextArea id="desc" @bind-Value="Input.Description" class="form-control" rows="3" maxlength="500" />
+        </div>
+        <button type="submit" class="btn btn-primary w-100">@L["btn.creategroup"]</button>
+    </EditForm>
+</div>
+
+@code {
+    private List<string> errors = [];
+
+    [SupplyParameterFromForm] private GroupInput Input { get; set; } = new();
+
+    private async Task Create()
+    {
+        errors = [];
+        var user = (await AuthProvider.GetAuthenticationStateAsync()).User;
+        var userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (userId is null) return;
+
+        var name = Input.Name?.Trim() ?? "";
+        if (name.Length == 0) { errors.Add("err.group_name"); return; }
+
+        var slug = Input.Slug?.Trim().ToLowerInvariant() ?? "";
+        if (slug.Length == 0)
+        {
+            slug = await UniqueSlugFromAsync(name);
+        }
+        else if (!Regex.IsMatch(slug, "^[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]$"))
+        {
+            errors.Add("err.slug");
+            return;
+        }
+        else if (await Db.Groups.AnyAsync(g => g.Slug == slug))
+        {
+            errors.Add("err.slug_taken");
+            return;
+        }
+
+        var group = new CB_Skool.Data.Group
+        {
+            Name = name,
+            Slug = slug,
+            Description = string.IsNullOrWhiteSpace(Input.Description) ? null : Input.Description.Trim(),
+            OwnerId = userId
+        };
+        group.Members.Add(new GroupMember { UserId = userId, Role = GroupRole.Teacher, Status = GroupMemberStatus.Active });
+        Db.Groups.Add(group);
+        await Db.SaveChangesAsync();
+
+        Nav.NavigateTo("/groups"); // the group page itself (G1) comes later
+    }
+
+    // "Math Grade 1" becomes math-grade-1. A name with no English letters becomes group-xxxx.
+    private async Task<string> UniqueSlugFromAsync(string name)
+    {
+        var baseSlug = Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
+        if (baseSlug.Length < 3) baseSlug = "group-" + Guid.NewGuid().ToString("N")[..4];
+        if (baseSlug.Length > 36) baseSlug = baseSlug[..36].TrimEnd('-');
+
+        var slug = baseSlug;
+        for (var i = 2; await Db.Groups.AnyAsync(g => g.Slug == slug); i++)
+            slug = $"{baseSlug}-{i}";
+        return slug;
+    }
+
+    private sealed class GroupInput
+    {
+        public string? Name { get; set; }
+        public string? Slug { get; set; }
+        public string? Description { get; set; }
+    }
+}

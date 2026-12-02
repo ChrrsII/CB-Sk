@@ -28,16 +28,18 @@ Password-reset emails are only written to the console log until a real sender re
 | P6 Reset password | `/reset-password` | `Components/Account/ResetPassword.razor` |
 | A1 My groups | `/groups` | `Components/Pages/Groups.razor` |
 | A2 Profile | `/u/{userId}` | `Components/Pages/Profile.razor` |
+| A3 Account settings | `/settings/account` | `Components/Pages/Settings/AccountSettings.razor` |
+| A7 Create group (Teacher) | `/groups/new` | `Components/Pages/NewGroup.razor` |
 | R1 Parent dashboard (placeholder, lists linked children) | `/parent` | `Components/Pages/Parent/ParentHome.razor` |
 
-## Step 2 (groups) so far: A1 and A2
+## Step 2 (groups) so far: A1, A2, A3 and A7
 
 After pulling, add a migration for the new tables and columns (Package Manager Console):
 ```
 Add-Migration Groups
 Update-Database
 ```
-There is no Create group screen yet (A7), so to see a group on A1, insert one by hand in SQL Server Object Explorer (New Query on the `CBSK` database). Replace the email with a registered teacher or student:
+A Teacher can now create a group at `/groups/new`. To add a student to a group before the join screens exist (G9), or to create a group by hand, use SQL in SQL Server Object Explorer (New Query on the `CBSK` database). Replace the email with a registered teacher or student:
 ```sql
 DECLARE @u nvarchar(450) = (SELECT Id FROM AspNetUsers WHERE Email = 'teacher@example.com');
 INSERT INTO Groups (Slug, Name, Description, OwnerId, CreatedUtc)

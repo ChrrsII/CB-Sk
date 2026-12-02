@@ -55,6 +55,7 @@ builder.Services.ConfigureApplicationCookie(o =>
 
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy("Member", p => p.RequireClaim(AppClaimsFactory.AccountTypeClaim, "Teacher", "Student"))
+    .AddPolicy("Teacher", p => p.RequireClaim(AppClaimsFactory.AccountTypeClaim, "Teacher"))
     .AddPolicy("Parent", p => p.RequireClaim(AppClaimsFactory.AccountTypeClaim, "Parent"));
 
 // App services.

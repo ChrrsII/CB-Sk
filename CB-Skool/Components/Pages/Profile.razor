@@ -30,6 +30,11 @@ else
         </div>
     </div>
 
+    @if (viewerId == UserId)
+    {
+        <a class="btn btn-outline-primary btn-sm mb-3" href="/settings/account">@L["profile.edit"]</a>
+    }
+
     <p>@(string.IsNullOrWhiteSpace(profile.Bio) ? L["profile.nobio"] : profile.Bio)</p>
 
     <h2 class="h5 mt-4">@L["profile.groups"]</h2>
@@ -85,11 +90,12 @@ else
     private StudentParentLink? parentLink;
     private bool isStaffOfStudent;
     private bool loaded;
+    private string? viewerId;
 
     protected override async Task OnInitializedAsync()
     {
         var viewer = (await AuthProvider.GetAuthenticationStateAsync()).User;
-        var viewerId = viewer.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        viewerId = viewer.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         if (viewerId is null) { loaded = true; return; }
 
         var user = await Db.Users.FirstOrDefaultAsync(u => u.Id == UserId && u.AccountType != AccountType.Parent);

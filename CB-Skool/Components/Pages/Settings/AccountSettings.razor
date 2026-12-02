@@ -1,0 +1,313 @@
+@page "/settings/account"
+@attribute [Authorize(Policy = "Member")]
+@inject UserManager<AppUser> UserManager
+@inject SignInManager<AppUser> SignInManager
+@inject RegistrationService Registration
+@inject AppDbContext Db
+@inject AuthenticationStateProvider AuthProvider
+@inject NavigationManager Nav
+@using Microsoft.AspNetCore.Localization
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["settings.title"]</PageTitle>
+
+<div class="form-card" style="max-width: 640px">
+    <h1 class="h3 mb-3">@L["settings.title"]</h1>
+
+    @if (Saved is not null)
+    {
+        <div class="alert alert-success">@L["settings.saved"]</div>
+    }
+
+    @* ---- Your details ---- *@
+    <div class="card mb-4">
+        <div class="card-header">@L["settings.profile"]</div>
+        <div class="card-body">
+            <Errors Keys="profileErrors" />
+            <EditForm Model="Profile" method="post" OnSubmit="SaveProfile" FormName="profile">
+                <div class="mb-3">
+                    <label class="form-label" for="name">@L["f.name"]</label>
+                    <InputText id="name" @bind-Value="Profile.Name" class="form-control" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="bio">@L["f.bio"]</label>
+                    <InputTextArea id="bio" @bind-Value="Profile.Bio" class="form-control" rows="3" maxlength="500" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="city">@L["f.city"]</label>
+                    <InputText id="city" @bind-Value="Profile.City" class="form-control" maxlength="100" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="email">@L["f.email"]</label>
+                    <InputText id="email" type="email" @bind-Value="Profile.Email" class="form-control" autocomplete="email" />
+                    <div class="form-text">@L["f.email.hint"]</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="phone">@L["f.phone"]</label>
+                    <InputText id="phone" type="tel" @bind-Value="Profile.Phone" class="form-control" dir="ltr" />
+                </div>
+                <div class="row">
+                    <div class="col-sm-6 mb-3">
+                        <label class="form-label" for="lang">@L["f.language"]</label>
+                        <InputSelect id="lang" @bind-Value="Profile.Language" class="form-select">
+                            <option value="ar">@L["lang.ar"]</option>
+                            <option value="en">@L["lang.en"]</option>
+                        </InputSelect>
+                    </div>
+                    <div class="col-sm-6 mb-3">
+                        <label class="form-label" for="tz">@L["f.timezone"]</label>
+                        <InputSelect id="tz" @bind-Value="Profile.TimeZone" class="form-select" dir="ltr">
+                            @foreach (var tz in TimeZones)
+                            {
+                                <option value="@tz">@tz</option>
+                            }
+                        </InputSelect>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary">@L["btn.save"]</button>
+            </EditForm>
+        </div>
+    </div>
+
+    @* ---- Parent details (students only) ---- *@
+    @if (isStudent)
+    {
+        <div class="card mb-4">
+            <div class="card-header">@L["f.parent.section"]</div>
+            <div class="card-body">
+                <p class="text-muted small">@L["settings.parent.hint"]</p>
+                <Errors Keys="parentErrors" />
+                <EditForm Model="Parent" method="post" OnSubmit="SaveParent" FormName="parent">
+                    <div class="mb-3">
+                        <label class="form-label" for="pname">@L["f.parent.name"]</label>
+                        <InputText id="pname" @bind-Value="Parent.Name" class="form-control" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="pphone">@L["f.parent.phone"]</label>
+                        <InputText id="pphone" type="tel" @bind-Value="Parent.Phone" class="form-control" dir="ltr" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="prole">@L["f.parent.role"]</label>
+                        <InputSelect id="prole" @bind-Value="Parent.Role" class="form-select">
+                            <option value="Father">@L["role.father"]</option>
+                            <option value="Mother">@L["role.mother"]</option>
+                            <option value="Other">@L["role.other"]</option>
+                        </InputSelect>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="proletext">@L["f.parent.roletext"]</label>
+                        <InputText id="proletext" @bind-Value="Parent.RoleText" class="form-control" />
+                    </div>
+                    <button type="submit" class="btn btn-primary">@L["btn.save"]</button>
+                </EditForm>
+            </div>
+        </div>
+    }
+
+    @* ---- Password ---- *@
+    <div class="card mb-4">
+        <div class="card-header">@L["settings.password"]</div>
+        <div class="card-body">
+            <Errors Keys="passwordErrors" />
+            <EditForm Model="Password" method="post" OnSubmit="ChangePassword" FormName="password">
+                <div class="mb-3">
+                    <label class="form-label" for="cur">@L["f.currentpassword"]</label>
+                    <InputText id="cur" type="password" @bind-Value="Password.Current" class="form-control" autocomplete="current-password" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="new">@L["f.newpassword"]</label>
+                    <InputText id="new" type="password" @bind-Value="Password.New" class="form-control" autocomplete="new-password" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="conf">@L["f.confirm"]</label>
+                    <InputText id="conf" type="password" @bind-Value="Password.Confirm" class="form-control" autocomplete="new-password" />
+                </div>
+                <button type="submit" class="btn btn-primary">@L["btn.save"]</button>
+            </EditForm>
+        </div>
+    </div>
+
+    @* ---- Delete ---- *@
+    <div class="card border-danger mb-5">
+        <div class="card-header text-danger">@L["settings.delete"]</div>
+        <div class="card-body">
+            <p class="text-muted small">@L["settings.delete.warn"]</p>
+            <Errors Keys="deleteErrors" />
+            <EditForm Model="Delete" method="post" OnSubmit="DeleteAccount" FormName="delete-account">
+                <div class="mb-3">
+                    <label class="form-label" for="dpass">@L["f.password"]</label>
+                    <InputText id="dpass" type="password" @bind-Value="Delete.Password" class="form-control" autocomplete="current-password" />
+                </div>
+                <button type="submit" class="btn btn-danger">@L["btn.delete"]</button>
+            </EditForm>
+        </div>
+    </div>
+</div>
+
+@code {
+    private static readonly string[] TimeZones =
+    [
+        "Africa/Cairo", "Asia/Riyadh", "Asia/Dubai", "Asia/Kuwait", "Asia/Qatar", "Asia/Amman",
+        "Asia/Baghdad", "Africa/Tripoli", "Europe/London", "Europe/Paris", "America/New_York", "UTC"
+    ];
+
+    [CascadingParameter] private HttpContext? Http { get; set; }
+    [SupplyParameterFromQuery] private string? Saved { get; set; }
+
+    [SupplyParameterFromForm(FormName = "profile")] private ProfileInput Profile { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "parent")] private ParentInput Parent { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "password")] private PasswordInput Password { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "delete-account")] private DeleteInput Delete { get; set; } = default!;
+
+    private List<string> profileErrors = [], parentErrors = [], passwordErrors = [], deleteErrors = [];
+    private AppUser user = default!;
+    private bool isStudent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var principal = (await AuthProvider.GetAuthenticationStateAsync()).User;
+        var id = principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value;
+        user = (await UserManager.FindByIdAsync(id))!;
+        isStudent = user.AccountType == AccountType.Student;
+
+        Profile ??= new ProfileInput
+        {
+            Name = user.DisplayName, Bio = user.Bio, City = user.City, Email = user.Email,
+            Phone = user.PhoneNumber, Language = user.Language, TimeZone = user.TimeZone
+        };
+        Password ??= new PasswordInput();
+        Delete ??= new DeleteInput();
+
+        if (isStudent && Parent is null)
+        {
+            var link = await Db.StudentParentLinks.Include(l => l.Parent)
+                .FirstOrDefaultAsync(l => l.StudentId == user.Id && l.RemovedUtc == null);
+            Parent = new ParentInput
+            {
+                Name = link?.Parent?.DisplayName, Phone = link?.Parent?.PhoneNumber,
+                Role = (link?.ParentRole ?? ParentRole.Father).ToString(), RoleText = link?.ParentRoleText
+            };
+        }
+        Parent ??= new ParentInput();
+    }
+
+    private async Task SaveProfile()
+    {
+        profileErrors = [];
+        var p = Profile;
+        var name = p.Name?.Trim() ?? "";
+        var email = p.Email?.Trim() ?? "";
+        var phone = PhoneNumbers.Normalize(p.Phone);
+
+        if (name.Length == 0) profileErrors.Add("err.name");
+        if (!RegistrationService.IsValidEmail(email)) profileErrors.Add("err.email");
+        else if (await Registration.EmailTakenAsync(email, user.Id)) profileErrors.Add("err.email_taken");
+        if (phone is null) profileErrors.Add("err.phone");
+        if (profileErrors.Count > 0) return;
+
+        var language = Loc.Supported.Contains(p.Language) ? p.Language! : user.Language;
+        var timeZone = TimeZones.Contains(p.TimeZone) ? p.TimeZone! : user.TimeZone;
+
+        user.DisplayName = name;
+        user.Bio = string.IsNullOrWhiteSpace(p.Bio) ? null : p.Bio.Trim();
+        user.City = string.IsNullOrWhiteSpace(p.City) ? null : p.City.Trim();
+        user.PhoneNumber = phone;
+        user.Language = language;
+        user.TimeZone = timeZone;
+
+        if (!string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase))
+        {
+            var setEmail = await UserManager.SetEmailAsync(user, email);
+            if (!setEmail.Succeeded) { profileErrors.AddRange(setEmail.Errors.Select(e => e.Description)); return; }
+            var setName = await UserManager.SetUserNameAsync(user, email); // the login name is the email
+            if (!setName.Succeeded) { profileErrors.AddRange(setName.Errors.Select(e => e.Description)); return; }
+        }
+
+        var update = await UserManager.UpdateAsync(user);
+        if (!update.Succeeded) { profileErrors.AddRange(update.Errors.Select(e => e.Description)); return; }
+
+        await SignInManager.RefreshSignInAsync(user); // the cookie carries the display name
+
+        Http?.Response.Cookies.Append(
+            CookieRequestCultureProvider.DefaultCookieName,
+            CookieRequestCultureProvider.MakeCookieValue(new RequestCulture(language)),
+            new CookieOptions { Expires = DateTimeOffset.UtcNow.AddYears(1), IsEssential = true, SameSite = SameSiteMode.Lax });
+
+        Nav.NavigateTo("/settings/account?saved=profile", forceLoad: true);
+    }
+
+    private async Task SaveParent()
+    {
+        parentErrors = [];
+        var p = Parent;
+        Enum.TryParse<ParentRole>(p.Role, out var role);
+        if (role == 0) role = ParentRole.Father;
+
+        parentErrors = await Registration.ChangeParentAsync(user, p.Name, p.Phone, role, p.RoleText);
+        if (parentErrors.Count == 0) Nav.NavigateTo("/settings/account?saved=parent", forceLoad: true);
+    }
+
+    private async Task ChangePassword()
+    {
+        passwordErrors = [];
+        var p = Password;
+        if ((p.New?.Length ?? 0) < 8) { passwordErrors.Add("err.pass_short"); return; }
+        if (p.New != p.Confirm) { passwordErrors.Add("err.pass_mismatch"); return; }
+
+        var result = await UserManager.ChangePasswordAsync(user, p.Current ?? "", p.New!);
+        if (!result.Succeeded)
+        {
+            if (result.Errors.Any(e => e.Code == "PasswordMismatch")) passwordErrors.Add("err.pass_wrong");
+            else passwordErrors.AddRange(result.Errors.Select(e => e.Description));
+            return;
+        }
+        await SignInManager.RefreshSignInAsync(user);
+        Nav.NavigateTo("/settings/account?saved=password", forceLoad: true);
+    }
+
+    private async Task DeleteAccount()
+    {
+        deleteErrors = [];
+        if (!await UserManager.CheckPasswordAsync(user, Delete.Password ?? ""))
+        {
+            deleteErrors.Add("err.pass_wrong");
+            return;
+        }
+        deleteErrors = await Registration.DeleteAccountAsync(user);
+        if (deleteErrors.Count > 0) return;
+
+        await SignInManager.SignOutAsync();
+        Nav.NavigateTo("/", forceLoad: true);
+    }
+
+    private sealed class ProfileInput
+    {
+        public string? Name { get; set; }
+        public string? Bio { get; set; }
+        public string? City { get; set; }
+        public string? Email { get; set; }
+        public string? Phone { get; set; }
+        public string? Language { get; set; }
+        public string? TimeZone { get; set; }
+    }
+
+    private sealed class ParentInput
+    {
+        public string? Name { get; set; }
+        public string? Phone { get; set; }
+        public string Role { get; set; } = "Father";
+        public string? RoleText { get; set; }
+    }
+
+    private sealed class PasswordInput
+    {
+        public string? Current { get; set; }
+        public string? New { get; set; }
+        public string? Confirm { get; set; }
+    }
+
+    private sealed class DeleteInput
+    {
+        public string? Password { get; set; }
+    }
+}
