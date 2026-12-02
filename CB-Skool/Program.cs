@@ -58,7 +58,12 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy("Parent", p => p.RequireClaim(AppClaimsFactory.AccountTypeClaim, "Parent"));
 
 // App services.
-builder.Services.AddSingleton<IEmailSender<AppUser>, DevEmailSender>();
+// Password-reset email: real SMTP when Email:Host is configured (use User Secrets), otherwise the link is only logged.
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Email:Host"]))
+    builder.Services.AddSingleton<IEmailSender<AppUser>, SmtpEmailSender>();
+else
+    builder.Services.AddSingleton<IEmailSender<AppUser>, DevEmailSender>();
 builder.Services.AddScoped<RegistrationService>();
 builder.Services.AddScoped<Loc>();
 
