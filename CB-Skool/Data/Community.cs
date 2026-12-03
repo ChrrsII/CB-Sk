@@ -113,6 +113,15 @@ public class CalendarEvent
     public string? MeetingUrl { get; set; }
     public EventRecurrence Recurrence { get; set; }
     public string CreatedById { get; set; } = "";
+
+    /// <summary>Empty = everyone in the group. Otherwise only students who can open this course.</summary>
+    public int? CourseId { get; set; }
+
+    /// <summary>Minutes before the start to send a reminder. 0 = none.</summary>
+    public int ReminderMinutes { get; set; } = 30;
+
+    /// <summary>Start of the occurrence that was already reminded.</summary>
+    public DateTime? LastReminderFor { get; set; }
 }
 
 public class EventRsvp

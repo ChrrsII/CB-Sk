@@ -1,0 +1,158 @@
+@page "/g/{Slug}/classroom/{CourseId:int}/work/assignment/{ItemId:int}/submissions"
+@page "/g/{Slug}/classroom/{CourseId:int}/work/quiz/{ItemId:int}/submissions"
+@page "/g/{Slug}/classroom/{CourseId:int}/work/form/{ItemId:int}/submissions"
+@attribute [Authorize]
+@inherits CoursePageBase
+@inject RosterService Roster
+@inject NotificationService Notifications
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["t5.title"]</PageTitle>
+
+@if (Group is not null && Course is not null && item is not null)
+{
+    <GroupHeader Group="Group" Active="/classroom" />
+    <p><a href="@CourseUrl">← @Course.Title</a></p>
+    <h2 class="h4">@L["t5.title"]: @item.Title</h2>
+
+    <form method="post" @formname="submissions" @onsubmit="Act">
+        <AntiforgeryToken />
+        @if (notice is not null) { <div class="alert alert-success">@notice</div> }
+
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <a class="btn btn-sm @(filter == "" ? "btn-dark" : "btn-outline-dark")" href="@Url("")">@L["post.all"]</a>
+            @foreach (var s in Enum.GetValues<WorkStatus>())
+            {
+                <a class="btn btn-sm @(filter == s.ToString() ? "btn-dark" : "btn-outline-dark")" href="@Url(s.ToString())">@L["work.status." + s]</a>
+            }
+            <a class="btn btn-sm btn-outline-secondary ms-auto" href="@($"{CourseUrl}/work/{item.Id}/submissions.csv")" download>@L["csv.export"]</a>
+            <button type="submit" name="do" value="remind" class="btn btn-sm btn-outline-primary" onclick="@ConfirmJs("t5.confirm_remind")">@L["t5.remind"]</button>
+        </div>
+
+        @if (rows.Count == 0)
+        {
+            <p class="text-muted">@L["t5.empty"]</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table align-middle">
+                    <thead><tr><th>@L["t5.student"]</th><th>@L["pay.status"]</th><th>@L["t5.submitted"]</th><th>@L["work.score"]</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var r in rows)
+                        {
+                            <tr>
+                                <td>@r.Name</td>
+                                <td><span class="badge text-bg-@Badge(r.Status)">@L["work.status." + r.Status]</span></td>
+                                <td>@(r.SubmittedUtc is null ? "—" : Local(r.SubmittedUtc.Value).ToString("yyyy-MM-dd HH:mm"))</td>
+                                <td>@(r.Score is null ? "—" : $"{r.Score:0.##} / {r.Max:0.##}")</td>
+                                <td class="text-end">
+                                    @if (r.GradeUrl is not null) { <a class="btn btn-sm btn-outline-primary" href="@r.GradeUrl">@L["t6.grade"]</a> }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </form>
+}
+
+@code {
+    private sealed record Row(string UserId, string Name, WorkStatus Status, DateTime? SubmittedUtc, decimal? Score, decimal Max, string? GradeUrl);
+
+    [Parameter] public int ItemId { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] private string? statusQuery { get; set; }
+
+    private WorkItem? item;
+    private List<Row> rows = [];
+    private string filter = "";
+    private string? notice;
+
+    private string BasePath => $"{CourseUrl}/work/{(item!.Type == WorkType.Quiz ? "quiz" : item.Type == WorkType.ExternalForm ? "form" : "assignment")}/{item.Id}/submissions";
+    private string Url(string status) => BasePath + (status == "" ? "" : "?status=" + status);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadCourseAsync(requireAccess: false, staffOnly: true)) return;
+        item = await Db.WorkItems.FirstOrDefaultAsync(w => w.Id == ItemId && w.CourseId == CourseId);
+        if (item is null) { Nav.NavigateTo(CourseUrl); return; }
+        await LoadAsync();
+    }
+
+    private string ConfirmJs(string key) => "return confirm('" + L[key].Replace("'", "\\'") + "')";
+
+    private static string Badge(WorkStatus s) => s switch
+    {
+        WorkStatus.Graded or WorkStatus.Returned => "success",
+        WorkStatus.Submitted => "info",
+        WorkStatus.Late => "warning",
+        WorkStatus.Missing => "danger",
+        _ => "secondary"
+    };
+
+    private async Task LoadAsync()
+    {
+        var it = item!;
+        filter = Enum.TryParse<WorkStatus>(statusQuery, out var f) && Enum.IsDefined(f) ? f.ToString() : "";
+        var now = DateTime.UtcNow;
+        var students = await Roster.StudentsAsync(Group!.Id, Course);
+        var list = new List<Row>();
+
+        if (it.Type == WorkType.Quiz)
+        {
+            var max = await Db.QuizQuestions.Where(q => q.WorkItemId == it.Id).SumAsync(q => (decimal?)q.Points) ?? 0;
+            var attempts = await Db.QuizAttempts.Where(a => a.WorkItemId == it.Id && a.SubmittedUtc != null).ToListAsync();
+            foreach (var s in students)
+            {
+                var mine = attempts.Where(a => a.StudentId == s.UserId).OrderByDescending(a => a.SubmittedUtc).ToList();
+                if (mine.Count == 0)
+                {
+                    list.Add(new Row(s.UserId, s.Name, it.ClosesUtc is not null && it.ClosesUtc < now ? WorkStatus.Missing : WorkStatus.NotStarted, null, null, max, null));
+                    continue;
+                }
+                var latest = mine[0];
+                var status = mine.Any(a => a.NeedsGrading) ? WorkStatus.Submitted : WorkStatus.Graded;
+                var best = mine.Where(a => a.Score != null).Max(a => a.Score);
+                list.Add(new Row(s.UserId, s.Name, status, latest.SubmittedUtc, best, max, $"{CourseUrl}/work/attempts/{latest.Id}"));
+            }
+        }
+        else
+        {
+            var subs = await Db.WorkSubmissions.Where(x => x.WorkItemId == it.Id).ToListAsync();
+            foreach (var s in students)
+            {
+                var sub = subs.FirstOrDefault(x => x.StudentId == s.UserId);
+                if (sub is null)
+                {
+                    list.Add(new Row(s.UserId, s.Name, it.DueUtc is not null && it.DueUtc < now ? WorkStatus.Missing : WorkStatus.NotStarted, null, null, it.MaxScore, null));
+                    continue;
+                }
+                var status = sub.Status == SubmissionStatus.Returned ? WorkStatus.Returned
+                    : sub.Status == SubmissionStatus.Graded ? WorkStatus.Graded
+                    : sub.IsLate ? WorkStatus.Late : WorkStatus.Submitted;
+                // External forms are scored in the gradebook (T7), assignments here.
+                var url = it.Type == WorkType.Assignment ? $"{CourseUrl}/work/submissions/{sub.Id}" : $"{CourseUrl}/gradebook";
+                list.Add(new Row(s.UserId, s.Name, status, sub.SubmittedUtc, sub.Score, it.MaxScore, url));
+            }
+        }
+        rows = filter == "" ? list : list.Where(r => r.Status.ToString() == filter).ToList();
+        allRows = list;
+    }
+
+    private List<Row> allRows = [];
+
+    private async Task Act()
+    {
+        if (Posted("do") == "remind" && item is not null)
+        {
+            await LoadAsync();
+            var targets = allRows.Where(r => r.Status is WorkStatus.NotStarted or WorkStatus.Missing).ToList();
+            foreach (var t in targets)
+                await Notifications.AddAsync(t.UserId, NotificationTypes.WorkDueSoon, name: item.Title, groupId: Group!.Id, url: $"{CourseUrl}/work");
+            notice = L.Format("t5.reminded", targets.Count);
+            return;
+        }
+        await LoadAsync();
+    }
+}

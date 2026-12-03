@@ -1,0 +1,159 @@
+@page "/g/{Slug}/calendar/new"
+@page "/g/{Slug}/calendar/{EventId:int}/edit"
+@attribute [Authorize]
+@inherits GroupPageBase
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["t9.title"]</PageTitle>
+
+@if (Group is not null)
+{
+    <GroupHeader Group="Group" Active="/calendar" />
+    <p><a href="@($"/g/{Slug}/calendar")">← @L["cal.back"]</a></p>
+    <h2 class="h4">@L["t9.title"]</h2>
+
+    <form method="post" @formname="event-editor" @onsubmit="Act" class="form-card" style="max-width: 800px">
+        <AntiforgeryToken />
+        @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
+        @if (saved) { <div class="alert alert-success">@L["saved"]</div> }
+
+        <div class="mb-3"><label class="form-label">@L["cal.title"]</label><input name="title" class="form-control" maxlength="150" value="@ev.Title" /></div>
+        <div class="row g-2 mb-3">
+            <div class="col-6 col-md-3"><label class="form-label">@L["cal.date"]</label><input name="date" type="date" class="form-control" dir="ltr" value="@dateText" /></div>
+            <div class="col-6 col-md-3"><label class="form-label">@L["cal.time"]</label><input name="time" type="time" class="form-control" dir="ltr" value="@timeText" /></div>
+            <div class="col-6 col-md-3"><label class="form-label">@L["cal.duration"]</label><input name="duration" type="number" min="5" max="600" class="form-control" dir="ltr" value="@ev.DurationMinutes" /></div>
+            <div class="col-6 col-md-3">
+                <label class="form-label">@L["cal.timezone"]</label>
+                <select name="zone" class="form-select" dir="ltr">
+                    @foreach (var z in Zones)
+                    {
+                        <option value="@z" selected="@(z == zone)">@z</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-md-4">
+                <label class="form-label">@L["cal.repeat"]</label>
+                <select name="repeat" class="form-select">
+                    <option value="0" selected="@(ev.Recurrence == EventRecurrence.None)">@L["cal.repeat.none"]</option>
+                    <option value="1" selected="@(ev.Recurrence == EventRecurrence.Weekly)">@L["cal.repeat.weekly"]</option>
+                    <option value="2" selected="@(ev.Recurrence == EventRecurrence.Monthly)">@L["cal.repeat.monthly"]</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-4">
+                <label class="form-label">@L["t9.reminder"]</label>
+                <select name="reminder" class="form-select">
+                    @foreach (var m in new[] { 0, 15, 30, 60, 180, 1440 })
+                    {
+                        <option value="@m" selected="@(ev.ReminderMinutes == m)">@(m == 0 ? L["t9.reminder.none"] : L.Format("t9.reminder.before", m))</option>
+                    }
+                </select>
+            </div>
+            <div class="col-12 col-md-4">
+                <label class="form-label">@L["t9.who"]</label>
+                <select name="course" class="form-select">
+                    <option value="">@L["t9.who.everyone"]</option>
+                    @foreach (var c in courses)
+                    {
+                        <option value="@c.Id" selected="@(ev.CourseId == c.Id)">@c.Title</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <div class="mb-3"><label class="form-label">@L["cal.link"]</label><input name="link" class="form-control" dir="ltr" maxlength="500" value="@ev.MeetingUrl" /></div>
+        <div class="mb-3"><label class="form-label">@L["cal.description"]</label><textarea name="description" class="form-control" rows="3" maxlength="2000">@ev.Description</textarea></div>
+
+        <div class="d-flex gap-2">
+            <button type="submit" name="do" value="save" class="btn btn-primary">@L["btn.save"]</button>
+            @if (ev.Id != 0)
+            {
+                <a class="btn btn-outline-secondary" href="@($"/g/{Slug}/calendar/{ev.Id}/attendance")">@L["t10.title"]</a>
+                <button type="submit" name="do" value="delete" class="btn btn-outline-danger ms-auto" onclick="@ConfirmJs("event.confirm_delete")">@L["act.delete"]</button>
+            }
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter] public int EventId { get; set; }
+
+    private static readonly string[] Zones =
+    [
+        "Africa/Cairo", "Asia/Riyadh", "Asia/Dubai", "Asia/Kuwait", "Asia/Qatar", "Asia/Amman",
+        "Asia/Baghdad", "Africa/Tripoli", "Europe/London", "Europe/Paris", "America/New_York", "UTC"
+    ];
+
+    private CalendarEvent ev = new();
+    private List<Course> courses = [];
+    private string zone = "Africa/Cairo", dateText = "", timeText = "";
+    private string? error;
+    private bool saved;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadGroupAsync()) { if (Group is null) Nav.NavigateTo("/not-found"); return; }
+        if (!IsStaff) { Nav.NavigateTo($"/g/{Slug}/calendar"); return; }
+
+        courses = await Db.Courses.Where(c => c.GroupId == Group!.Id).OrderBy(c => c.SortOrder).ToListAsync();
+        zone = Zones.Contains(TimeZoneId ?? "") ? TimeZoneId! : "Africa/Cairo";
+
+        if (EventId != 0)
+        {
+            var existing = await Db.CalendarEvents.FirstOrDefaultAsync(e => e.Id == EventId && e.GroupId == Group!.Id);
+            if (existing is null) { Nav.NavigateTo($"/g/{Slug}/calendar"); return; }
+            ev = existing;
+            var local = TimeDisplay.ToUserTime(ev.StartUtc, zone);
+            dateText = local.ToString("yyyy-MM-dd");
+            timeText = local.ToString("HH:mm");
+        }
+        else
+        {
+            ev = new CalendarEvent { GroupId = Group!.Id };
+        }
+    }
+
+    private string ConfirmJs(string key) => "return confirm('" + L[key].Replace("'", "\\'") + "')";
+
+    private async Task Act()
+    {
+        if (!IsStaff) return;
+        if (Posted("do") == "delete" && ev.Id != 0)
+        {
+            Db.CalendarEvents.Remove(ev);
+            await Db.SaveChangesAsync();
+            Nav.NavigateTo($"/g/{Slug}/calendar", forceLoad: true);
+            return;
+        }
+
+        var title = Posted("title")?.Trim() ?? "";
+        if (title.Length == 0) { error = "err.event_title"; return; }
+        if (!DateTime.TryParse((Posted("date") ?? "") + " " + (Posted("time") ?? ""), CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+        { error = "err.event_when"; return; }
+        var link = Posted("link")?.Trim();
+        if (!string.IsNullOrEmpty(link) && !IsHttpUrl(link)) { error = "err.event_link"; return; }
+
+        var z = Zones.Contains(Posted("zone") ?? "") ? Posted("zone")! : zone;
+        int? courseId = int.TryParse(Posted("course"), out var cid) && courses.Any(c => c.Id == cid) ? cid : null;
+        var newStart = ToUtc(local, z);
+        var desc = Posted("description")?.Trim();
+
+        // A moved event must be reminded again.
+        if (ev.StartUtc != newStart) ev.LastReminderFor = null;
+        ev.Title = title.Length > 150 ? title[..150] : title;
+        ev.StartUtc = newStart;
+        ev.DurationMinutes = int.TryParse(Posted("duration"), out var d) ? Math.Clamp(d, 5, 600) : 60;
+        ev.Recurrence = int.TryParse(Posted("repeat"), out var r) && Enum.IsDefined((EventRecurrence)r) ? (EventRecurrence)r : EventRecurrence.None;
+        ev.ReminderMinutes = int.TryParse(Posted("reminder"), out var rem) && rem >= 0 ? Math.Min(rem, 10080) : 30;
+        ev.CourseId = courseId;
+        ev.MeetingUrl = string.IsNullOrEmpty(link) ? null : link;
+        ev.Description = string.IsNullOrEmpty(desc) ? null : desc;
+
+        var isNew = ev.Id == 0;
+        if (isNew) { ev.CreatedById = UserId; Db.CalendarEvents.Add(ev); }
+        await Db.SaveChangesAsync();
+
+        if (isNew) { Nav.NavigateTo($"/g/{Slug}/calendar/{ev.Id}", forceLoad: true); return; }
+        zone = z;
+        saved = true;
+    }
+}

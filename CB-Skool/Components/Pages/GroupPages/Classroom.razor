@@ -86,7 +86,8 @@
                         @if (IsStaff)
                         {
                             <div class="card-footer d-flex gap-1 align-items-center">
-                                <span class="badge text-bg-secondary me-auto">@L["course.access." + c.Access]</span>
+                                <span class="badge text-bg-secondary me-auto">@L["course.access." + c.Access]@(c.IsPublished ? "" : " · " + L["course.draft"])</span>
+                                <a class="btn btn-sm btn-outline-primary" href="@($"/g/{Slug}/classroom/{c.Id}/edit")">@L["btn.edit"]</a>
                                 <button type="submit" name="do" value="@("up:" + c.Id)" class="btn btn-sm btn-outline-secondary" disabled="@(idx == 0)" aria-label="@L["btn.up"]">↑</button>
                                 <button type="submit" name="do" value="@("down:" + c.Id)" class="btn btn-sm btn-outline-secondary" disabled="@(idx == courses.Count - 1)" aria-label="@L["btn.down"]">↓</button>
                             </div>

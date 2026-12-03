@@ -1,0 +1,296 @@
+@page "/g/{Slug}/classroom/{CourseId:int}/work/quiz/new"
+@page "/g/{Slug}/classroom/{CourseId:int}/work/quiz/{ItemId:int}/edit"
+@attribute [Authorize]
+@inherits CoursePageBase
+@inject WorkNotifier Notifier
+@using System.Globalization
+@using System.Text.Json
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["t4.title"]</PageTitle>
+
+@if (Group is not null && Course is not null)
+{
+    <GroupHeader Group="Group" Active="/classroom" />
+    <p><a href="@CourseUrl">← @Course.Title</a></p>
+    <h2 class="h4">@L["t4.title"]</h2>
+
+    <form method="post" @formname="quiz-editor" @onsubmit="Act" style="max-width: 900px">
+        <AntiforgeryToken />
+        @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
+        @if (saved) { <div class="alert alert-success">@L["saved"]</div> }
+
+        <div class="card card-body mb-4">
+            <div class="mb-2"><label class="form-label">@L["work.title"]</label><input name="title" class="form-control" maxlength="150" value="@item.Title" /></div>
+            <div class="mb-2"><label class="form-label">@L["t3.instructions"]</label><textarea name="instructions" class="form-control" rows="3" maxlength="5000">@item.Instructions</textarea></div>
+            <div class="row g-2 mb-2">
+                <div class="col-6 col-md-3"><label class="form-label">@L["t4.time_limit"]</label><input name="limit" type="number" min="0" max="600" class="form-control" dir="ltr" value="@item.TimeLimitMinutes" /></div>
+                <div class="col-6 col-md-3"><label class="form-label">@L["t4.attempts"]</label><input name="attempts" type="number" min="1" max="20" class="form-control" dir="ltr" value="@item.MaxAttempts" /></div>
+                <div class="col-6 col-md-3"><label class="form-label">@L["quiz.passmark"]</label><input name="pass" type="number" min="0" step="0.01" class="form-control" dir="ltr" value="@(item.PassMark?.ToString("0.##", CultureInfo.InvariantCulture))" /></div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label">@L["t1.status"]</label>
+                    <select name="published" class="form-select">
+                        <option value="1" selected="@item.IsPublished">@L["status.published"]</option>
+                        <option value="0" selected="@(!item.IsPublished)">@L["course.draft"]</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-6"><label class="form-label">@L["t4.opens"]</label><input name="opens" type="datetime-local" class="form-control" dir="ltr" value="@(item.OpensUtc is null ? "" : Local(item.OpensUtc.Value).ToString("yyyy-MM-ddTHH:mm"))" /></div>
+                <div class="col-12 col-md-6"><label class="form-label">@L["t4.closes"]</label><input name="closes" type="datetime-local" class="form-control" dir="ltr" value="@(item.ClosesUtc is null ? "" : Local(item.ClosesUtc.Value).ToString("yyyy-MM-ddTHH:mm"))" /></div>
+            </div>
+            <div class="form-check"><input type="checkbox" class="form-check-input" id="show" name="show" value="1" checked="@item.ShowAnswers" /><label class="form-check-label" for="show">@L["t4.show_answers"]</label></div>
+            <div class="form-check"><input type="checkbox" class="form-check-input" id="one" name="one" value="1" checked="@item.OneQuestionAtATime" /><label class="form-check-label" for="one">@L["t4.one_at_a_time"]</label></div>
+            <div class="form-text">@L["t3.notify.help"]</div>
+            <div class="mt-3 d-flex gap-2">
+                <button type="submit" name="do" value="save" class="btn btn-primary">@L["btn.save"]</button>
+                @if (item.Id != 0)
+                {
+                    <a class="btn btn-outline-secondary" href="@($"{CourseUrl}/work/quiz/{item.Id}/submissions")">@L["t5.title"]</a>
+                    <button type="submit" name="do" value="delete" class="btn btn-outline-danger ms-auto" onclick="@ConfirmJs("t3.confirm_delete")">@L["act.delete"]</button>
+                }
+            </div>
+        </div>
+
+        @if (item.Id != 0)
+        {
+            <h3 class="h5">@L["t4.questions"] <span class="small text-muted">(@L["t4.total"]: @questions.Sum(q => q.Points).ToString("0.##"))</span></h3>
+            @foreach (var (q, qi) in questions.Select((x, i) => (x, i)))
+            {
+                <div class="card mb-3">
+                    <div class="card-body">
+                        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                            <strong>@(qi + 1).</strong>
+                            <span class="badge text-bg-secondary">@L["qtype." + q.Type]</span>
+                            <label class="small ms-auto">@L["quiz.points"] <input name="@("q_points_" + q.Id)" type="number" min="0" step="0.5" class="form-control form-control-sm d-inline-block" style="width: 5rem" dir="ltr" value="@q.Points.ToString("0.##", CultureInfo.InvariantCulture)" /></label>
+                            <button type="submit" name="do" value="@("qup:" + q.Id)" class="btn btn-sm btn-outline-secondary" disabled="@(qi == 0)" aria-label="@L["btn.up"]">↑</button>
+                            <button type="submit" name="do" value="@("qdown:" + q.Id)" class="btn btn-sm btn-outline-secondary" disabled="@(qi == questions.Count - 1)" aria-label="@L["btn.down"]">↓</button>
+                            <button type="submit" name="do" value="@("qdel:" + q.Id)" class="btn btn-sm btn-outline-danger" onclick="@ConfirmJs("t4.confirm_question")">@L["act.delete"]</button>
+                        </div>
+                        <textarea name="@("q_text_" + q.Id)" class="form-control mb-2" rows="2" maxlength="1000">@q.Text</textarea>
+                        @if (q.Type is QuestionType.MultipleChoice or QuestionType.MultiSelect)
+                        {
+                            <textarea name="@("q_opts_" + q.Id)" class="form-control mb-2" rows="4" maxlength="1500">@string.Join("\n", QuizRules.Options(q))</textarea>
+                            <input name="@("q_correct_" + q.Id)" class="form-control" dir="ltr" value="@CorrectForEdit(q)" placeholder="@L["t4.correct_numbers"]" />
+                        }
+                        else if (q.Type == QuestionType.TrueFalse)
+                        {
+                            <select name="@("q_correct_" + q.Id)" class="form-select w-auto">
+                                <option value="true" selected="@(q.CorrectAnswer == "true")">@L["quiz.true"]</option>
+                                <option value="false" selected="@(q.CorrectAnswer == "false")">@L["quiz.false"]</option>
+                            </select>
+                        }
+                        else
+                        {
+                            <div class="small text-muted">@L["t4.manual_note"]</div>
+                        }
+                    </div>
+                </div>
+            }
+            @if (questions.Count > 0)
+            {
+                <button type="submit" name="do" value="saveq" class="btn btn-primary mb-4">@L["t4.save_questions"]</button>
+            }
+
+            <div class="card card-body mb-4">
+                <h4 class="h6">@L["t4.add_question"]</h4>
+                <div class="row g-2">
+                    <div class="col-6 col-md-4">
+                        <select name="n_type" class="form-select">
+                            @foreach (var t in Enum.GetValues<QuestionType>())
+                            {
+                                <option value="@((int)t)">@L["qtype." + t]</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2"><input name="n_points" type="number" min="0" step="0.5" value="1" class="form-control" dir="ltr" /></div>
+                    <div class="col-12"><textarea name="n_text" class="form-control" rows="2" maxlength="1000" placeholder="@L["t4.question_text"]"></textarea></div>
+                    <div class="col-12"><textarea name="n_opts" class="form-control" rows="3" maxlength="1500" placeholder="@L["t4.options_help"]"></textarea></div>
+                    <div class="col-12"><input name="n_correct" class="form-control" dir="ltr" placeholder="@L["t4.correct_help"]" /></div>
+                    <div class="col-12"><button type="submit" name="do" value="addq" class="btn btn-outline-primary">@L["t4.add_question"]</button></div>
+                </div>
+            </div>
+        }
+    </form>
+}
+
+@code {
+    [Parameter] public int ItemId { get; set; }
+
+    private WorkItem item = new();
+    private List<QuizQuestion> questions = [];
+    private string? error;
+    private bool saved;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadCourseAsync(requireAccess: false, staffOnly: true)) return;
+        if (ItemId == 0)
+        {
+            item = new WorkItem { CourseId = CourseId, Type = WorkType.Quiz, IsPublished = false, MaxScore = 0 };
+            return;
+        }
+        var existing = await Db.WorkItems.FirstOrDefaultAsync(w => w.Id == ItemId && w.CourseId == CourseId && w.Type == WorkType.Quiz);
+        if (existing is null) { Nav.NavigateTo(CourseUrl); return; }
+        item = existing;
+        await LoadQuestionsAsync();
+    }
+
+    private async Task LoadQuestionsAsync() =>
+        questions = await Db.QuizQuestions.Where(q => q.WorkItemId == item.Id).OrderBy(q => q.SortOrder).ThenBy(q => q.Id).ToListAsync();
+
+    private string ConfirmJs(string key) => "return confirm('" + L[key].Replace("'", "\\'") + "')";
+
+    // The Teacher types option numbers starting at 1. They are stored from 0.
+    private static string CorrectForEdit(QuizQuestion q) =>
+        string.Join(",", (q.CorrectAnswer ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => int.TryParse(x, out var n) ? (n + 1).ToString() : x));
+
+    private DateTime? ParseLocal(string? s) =>
+        DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? ToUtc(d) : null;
+
+    /// <summary>Checks one question's fields. Returns an error key, or null when fine; fills the options and the right answer.</summary>
+    private static string? ReadQuestion(QuestionType type, string? optionsText, string? correctText, out string? optionsJson, out string? correct)
+    {
+        optionsJson = null; correct = null;
+        if (type is QuestionType.MultipleChoice or QuestionType.MultiSelect)
+        {
+            var options = (optionsText ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+            if (options.Count < 2 || options.Count > 8) return "err.t4_options";
+            var picks = (correctText ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+            if (picks.Count == 0 || (type == QuestionType.MultipleChoice && picks.Count != 1)) return "err.t4_correct";
+            var indexes = new List<int>();
+            foreach (var p in picks)
+            {
+                if (!int.TryParse(p, out var n) || n < 1 || n > options.Count) return "err.t4_correct";
+                indexes.Add(n - 1);
+            }
+            optionsJson = JsonSerializer.Serialize(options);
+            correct = string.Join(",", indexes.Distinct().Order());
+        }
+        else if (type == QuestionType.TrueFalse)
+        {
+            var c = (correctText ?? "").Trim().ToLowerInvariant();
+            if (c is not ("true" or "false")) return "err.t4_correct";
+            correct = c;
+        }
+        return null;
+    }
+
+    private async Task Act()
+    {
+        var act = Posted("do") ?? "";
+        var i = act.IndexOf(':');
+        var (verb, arg) = i >= 0 ? (act[..i], act[(i + 1)..]) : (act, "");
+        int.TryParse(arg, out var id);
+
+        if (verb == "delete" && item.Id != 0)
+        {
+            Db.WorkItems.Remove(item);
+            await Db.SaveChangesAsync();
+            Nav.NavigateTo(CourseUrl, forceLoad: true);
+            return;
+        }
+
+        if (verb == "save") { await SaveSettingsAsync(); return; }
+        if (item.Id == 0) return;
+
+        switch (verb)
+        {
+            case "addq":
+            {
+                if (!int.TryParse(Posted("n_type"), out var t) || !Enum.IsDefined((QuestionType)t)) break;
+                var text = Posted("n_text")?.Trim() ?? "";
+                if (text.Length == 0) { error = "err.t4_text"; break; }
+                var type = (QuestionType)t;
+                var problem = ReadQuestion(type, Posted("n_opts"), Posted("n_correct"), out var optionsJson, out var correct);
+                if (problem is not null) { error = problem; break; }
+                var points = decimal.TryParse(Posted("n_points"), NumberStyles.Number, CultureInfo.InvariantCulture, out var pts) && pts >= 0 ? pts : 1;
+                Db.QuizQuestions.Add(new QuizQuestion
+                {
+                    WorkItemId = item.Id, Type = type, Text = Cut(text, 1000), Points = points, OptionsJson = optionsJson, CorrectAnswer = correct,
+                    SortOrder = (questions.Select(q => (int?)q.SortOrder).Max() ?? 0) + 1
+                });
+                await Db.SaveChangesAsync();
+                await LoadQuestionsAsync();
+                await SyncMaxAsync();
+                Reload();
+                return;
+            }
+            case "saveq":
+                if (!await SaveQuestionsAsync()) break;
+                saved = true;
+                break;
+            case "qdel":
+            {
+                var q = questions.FirstOrDefault(x => x.Id == id);
+                if (q is null) break;
+                Db.QuizQuestions.Remove(q);
+                await Db.SaveChangesAsync();
+                await LoadQuestionsAsync();
+                await SyncMaxAsync();
+                Reload();
+                return;
+            }
+            case "qup" or "qdown":
+            {
+                var at = questions.FindIndex(x => x.Id == id);
+                var to = verb == "qup" ? at - 1 : at + 1;
+                if (at < 0 || to < 0 || to >= questions.Count) break;
+                (questions[at], questions[to]) = (questions[to], questions[at]);
+                for (var n = 0; n < questions.Count; n++) questions[n].SortOrder = n + 1;
+                await Db.SaveChangesAsync();
+                Reload();
+                return;
+            }
+        }
+        await LoadQuestionsAsync();
+    }
+
+    private async Task SyncMaxAsync()
+    {
+        item.MaxScore = questions.Sum(q => q.Points);
+        await Db.SaveChangesAsync();
+    }
+
+    private async Task<bool> SaveQuestionsAsync()
+    {
+        foreach (var q in questions)
+        {
+            var text = Posted("q_text_" + q.Id)?.Trim() ?? "";
+            if (text.Length == 0) { error = "err.t4_text"; return false; }
+            var problem = ReadQuestion(q.Type, Posted("q_opts_" + q.Id), Posted("q_correct_" + q.Id), out var optionsJson, out var correct);
+            if (problem is not null) { error = problem; return false; }
+            q.Text = Cut(text, 1000);
+            q.OptionsJson = optionsJson;
+            q.CorrectAnswer = correct;
+            if (decimal.TryParse(Posted("q_points_" + q.Id), NumberStyles.Number, CultureInfo.InvariantCulture, out var pts) && pts >= 0) q.Points = pts;
+        }
+        await Db.SaveChangesAsync();
+        await SyncMaxAsync();
+        return true;
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        var title = Posted("title")?.Trim() ?? "";
+        if (title.Length == 0) { error = "err.t1_name"; return; }
+        var instructions = Posted("instructions")?.Trim();
+        item.Title = Cut(title, 150);
+        item.Instructions = string.IsNullOrEmpty(instructions) ? null : Cut(instructions, 5000);
+        item.TimeLimitMinutes = int.TryParse(Posted("limit"), out var limit) && limit > 0 ? Math.Min(limit, 600) : null;
+        item.MaxAttempts = int.TryParse(Posted("attempts"), out var attempts) ? Math.Clamp(attempts, 1, 20) : 1;
+        item.PassMark = decimal.TryParse(Posted("pass"), NumberStyles.Number, CultureInfo.InvariantCulture, out var pass) && pass >= 0 ? pass : null;
+        item.OpensUtc = ParseLocal(Posted("opens"));
+        item.ClosesUtc = ParseLocal(Posted("closes"));
+        if (item.OpensUtc is not null && item.ClosesUtc is not null && item.ClosesUtc <= item.OpensUtc) { error = "err.t4_window"; return; }
+        item.ShowAnswers = Posted("show") == "1";
+        item.OneQuestionAtATime = Posted("one") == "1";
+        item.IsPublished = Posted("published") != "0";
+
+        var isNew = item.Id == 0;
+        if (isNew) Db.WorkItems.Add(item);
+        await Db.SaveChangesAsync();
+        await Notifier.NotifyIfDueAsync(item);
+
+        if (isNew) { Nav.NavigateTo($"{CourseUrl}/work/quiz/{item.Id}/edit", forceLoad: true); return; }
+        saved = true;
+    }
+}

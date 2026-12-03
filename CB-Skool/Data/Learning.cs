@@ -91,6 +91,9 @@ public class WorkItem
 
     /// <summary>External form item: the Google Forms or Microsoft Forms link.</summary>
     public string? ExternalUrl { get; set; }
+
+    /// <summary>Set when students were told about this item, so saving again never notifies twice.</summary>
+    public DateTime? NotifiedUtc { get; set; }
 }
 
 public enum SubmissionStatus
@@ -200,4 +203,31 @@ public class CoursePurchase
     public string StudentId { get; set; } = "";
     public int? PaymentId { get; set; }
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Per course: when weekly reports go out and whether they wait for review (T8).</summary>
+public class CourseReportSetting
+{
+    public int Id { get; set; }
+    public int CourseId { get; set; }
+    public Course? Course { get; set; }
+
+    /// <summary>0 = Sunday ... 6 = Saturday, in the Teacher's time zone.</summary>
+    public int DayOfWeek { get; set; } = 5;
+    public int MinutesAfterMidnight { get; set; } = 18 * 60;
+    public bool AutoSend { get; set; }
+
+    /// <summary>Start of the last week this schedule already prepared, so it runs once per week.</summary>
+    public DateTime? LastPreparedWeek { get; set; }
+}
+
+/// <summary>Present or absent mark for one student at one occurrence of an event (T10). Feeds the weekly report.</summary>
+public class EventAttendance
+{
+    public int Id { get; set; }
+    public int EventId { get; set; }
+    public CalendarEvent? Event { get; set; }
+    public string UserId { get; set; } = "";
+    public DateTime OccurrenceUtc { get; set; }
+    public bool Present { get; set; }
 }

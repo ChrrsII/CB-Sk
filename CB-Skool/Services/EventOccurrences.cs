@@ -34,6 +34,20 @@ public static class EventOccurrences
         return e.StartUtc;
     }
 
+    /// <summary>The latest occurrence that has already started (or the first one when none has). Attendance is taken for this one.</summary>
+    public static DateTime Latest(CalendarEvent e, DateTime nowUtc)
+    {
+        if (e.Recurrence == EventRecurrence.None || e.StartUtc > nowUtc) return e.StartUtc;
+        var last = e.StartUtc;
+        for (var n = 1; n < 5000; n++)
+        {
+            var start = Nth(e, n);
+            if (start > nowUtc) break;
+            last = start;
+        }
+        return last;
+    }
+
     private static DateTime Nth(CalendarEvent e, int n) => e.Recurrence switch
     {
         EventRecurrence.Weekly => e.StartUtc.AddDays(7 * n),
