@@ -1,0 +1,171 @@
+@page "/g/{Slug}/join"
+@attribute [Authorize(Policy = "Student")]
+@inject JoinService JoinSvc
+@inject PaymentService PaySvc
+@inject PaymentProviderRegistry Providers
+@inject AuthenticationStateProvider AuthProvider
+@inject UserManager<AppUser> Users
+@inject NavigationManager Nav
+
+<PageTitle>@L["join.title"]</PageTitle>
+
+<div class="form-card">
+    @if (!loaded)
+    {
+        <p class="text-muted">@L["loading"]</p>
+    }
+    else if (offer is null)
+    {
+        <h1 class="h4">@L["join.notfound"]</h1>
+        <a href="/groups">@L["join.back"]</a>
+    }
+    else if (offer.MemberStatus == GroupMemberStatus.Active)
+    {
+        <h1 class="h4">@offer.Group.Name</h1>
+        <div class="alert alert-success">@L["join.already"]</div>
+        <a href="/groups">@L["join.back"]</a>
+    }
+    else if (offer.MemberStatus == GroupMemberStatus.Pending)
+    {
+        <h1 class="h4">@offer.Group.Name</h1>
+        <div class="alert alert-info">@L["join.pending"]</div>
+        <a href="/groups">@L["join.back"]</a>
+    }
+    else if (offer.MemberStatus == GroupMemberStatus.Banned)
+    {
+        <h1 class="h4">@offer.Group.Name</h1>
+        <div class="alert alert-danger">@L["join.banned"]</div>
+    }
+    else
+    {
+        var g = offer.Group;
+        <h1 class="h3">@g.Name</h1>
+        @if (!string.IsNullOrWhiteSpace(g.Description))
+        {
+            <p class="text-muted">@g.Description</p>
+        }
+
+        @if (g.PriceType != GroupPriceType.Free)
+        {
+            <div class="alert alert-light border">
+                <div class="fs-4 fw-bold">
+                    @Money.Format(g.PriceMinor, g.Currency)
+                    @if (g.PriceType == GroupPriceType.Subscription)
+                    {
+                        <span class="fs-6 fw-normal text-muted">@(g.BillingPeriod == BillingPeriod.Annual ? L["join.per_year"] : L["join.per_month"])</span>
+                    }
+                    else
+                    {
+                        <span class="fs-6 fw-normal text-muted">@L["join.one_time"]</span>
+                    }
+                </div>
+                <div class="small text-muted">@L["join.you_pay_only"]</div>
+            </div>
+        }
+        else if (g.RequiresApproval)
+        {
+            <div class="alert alert-light border">@L["join.approval_note"]</div>
+        }
+
+        @if (errors.Count > 0)
+        {
+            <div class="alert alert-danger">
+                <ul class="mb-0">
+                    @foreach (var e in errors)
+                    {
+                        <li>@L[e]</li>
+                    }
+                </ul>
+            </div>
+        }
+
+        <form method="post" @formname="join" @onsubmit="Submit">
+            <AntiforgeryToken />
+            @foreach (var q in offer.Questions)
+            {
+                <div class="mb-3">
+                    <label class="form-label" for="q_@q.Id">@q.Text</label>
+                    <textarea id="q_@q.Id" name="q_@q.Id" class="form-control" rows="2" maxlength="500">@Posted("q_" + q.Id)</textarea>
+                </div>
+            }
+
+            @if (g.PriceType != GroupPriceType.Free)
+            {
+                var methods = Providers.AvailableMethods.ToList();
+                if (methods.Count == 0)
+                {
+                    <div class="alert alert-warning">@L["join.no_methods"]</div>
+                }
+                else
+                {
+                    <div class="mb-3">
+                        <div class="form-label">@L["join.choose_method"]</div>
+                        @foreach (var m in methods)
+                        {
+                            <label class="choice-card d-block mb-2">
+                                <input type="radio" name="method" value="@m.Id" checked="@(Posted("method") == m.Id)" />
+                                <span class="ms-2">@L[m.LocKey]</span>
+                            </label>
+                        }
+                    </div>
+                }
+            }
+
+            <button type="submit" class="btn btn-primary w-100" disabled="@(g.PriceType != GroupPriceType.Free && !Providers.AvailableMethods.Any())">
+                @(g.PriceType != GroupPriceType.Free ? L["join.btn.pay"] : g.RequiresApproval ? L["join.btn.request"] : L["join.btn.join"])
+            </button>
+        </form>
+    }
+</div>
+
+@code {
+    [Parameter] public string Slug { get; set; } = "";
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+
+    private bool loaded;
+    private JoinOffer? offer;
+    private string userId = "";
+    private List<string> errors = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthProvider.GetAuthenticationStateAsync()).User;
+        userId = Users.GetUserId(user) ?? "";
+        offer = await JoinSvc.GetOfferAsync(Slug, userId);
+        loaded = true;
+    }
+
+    private string? Posted(string key) =>
+        Http.Request.HasFormContentType && Http.Request.Form.TryGetValue(key, out var v) ? v.ToString() : null;
+
+    private async Task Submit()
+    {
+        if (offer is null) return;
+        var g = offer.Group;
+        if (offer.MemberStatus is GroupMemberStatus.Active or GroupMemberStatus.Pending or GroupMemberStatus.Banned) return;
+
+        var answers = JoinService.AnswersJson(offer.Questions, id => Posted("q_" + id));
+        if (answers is null) { errors = ["err.join_answers"]; return; }
+
+        var student = await Users.GetUserAsync(Http.User);
+        if (student is null) return;
+
+        if (g.PriceType == GroupPriceType.Free)
+        {
+            await JoinSvc.JoinFreeAsync(g, student, answers);
+            Nav.NavigateTo("/groups");
+            return;
+        }
+
+        // Paid groups: payment is the approval. The student becomes active only when the provider confirms.
+        var method = Posted("method");
+        if (string.IsNullOrEmpty(method) || Providers.Find(method) is null) { errors = ["err.join_method"]; return; }
+
+        var payment = await PaySvc.CreatePendingAsync(student, g, method, answers);
+        if (payment is null) { errors = ["err.generic"]; return; }
+
+        var returnUrl = $"/g/{g.Slug}/join/return?payment={payment.Id}";
+        var checkout = await PaySvc.StartCheckoutAsync(payment, returnUrl);
+        Nav.NavigateTo(checkout, forceLoad: true);
+    }
+}

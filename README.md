@@ -36,6 +36,7 @@ Password-reset emails are only written to the console log until a real sender re
 | A8 Chat | `/chat` | `Components/Pages/Chat.razor` |
 | A9 Notifications | `/notifications` | `Components/Pages/Notifications.razor` |
 | A10 Search (people) | `/search` | `Components/Pages/Search.razor` |
+| G9 Join or pay | `/g/{slug}/join` (+ `/join/return`, `/dev/pay/{id}`) | `Components/Pages/Join.razor`, `JoinReturn.razor`, `DevPay.razor` |
 | R1 Parent dashboard (placeholder, lists linked children) | `/parent` | `Components/Pages/Parent/ParentHome.razor` |
 
 ## Step 2 (groups) so far: A1, A2, A3 and A7
@@ -65,6 +66,22 @@ Add a student to the same group with `Role` 3 (Student) and a second `INSERT INT
 - **Time zones:** times show in the user's time zone from A3 (the `time_zone` claim; log in again once to get it).
 
 After pulling, add a migration: `Add-Migration ChatBillingNotifications`, then `Update-Database`.
+
+### Notes on G9 (join or pay)
+
+- Students only. Free group: joins at once, or sends a request when `RequiresApproval` is on (the teacher gets a `JoinRequest` notification). Paid group: payment is the approval; the student becomes Active only when the provider confirms (`PaymentService.MarkPaidAsync`, called by the provider webhook later).
+- The platform fee (10%) is stored on each payment when it is created. The student pays the listed price only.
+- **No real provider yet.** In Development a sandbox provider sends you to `/dev/pay/{id}` to choose Paid or Failed. In Production no methods show until a real `IPaymentProvider` is registered in `Program.cs` (Instapay, Fawry, wallets, cards).
+- Group pricing, approval and join questions will be set on the group settings screen. Until then, set them in SQL:
+
+```sql
+UPDATE Groups SET PriceType = 3, PriceMinor = 25000, Currency = N'EGP' WHERE Slug = 'math-1';  -- 1 Free, 2 Subscription, 3 OneTime; 25000 = 250.00
+-- Subscription: PriceType = 2, BillingPeriod = 1 (Monthly) or 2 (Annual)
+UPDATE Groups SET RequiresApproval = 1 WHERE Slug = 'math-1';  -- free groups only
+INSERT INTO JoinQuestions (GroupId, Text, SortOrder) SELECT Id, N'What grade are you in?', 1 FROM Groups WHERE Slug = 'math-1';
+```
+
+After pulling, add a migration: `Add-Migration JoinAndPayments`, then `Update-Database`. Log in as a student and open `/g/math-1/join`.
 
 ## How it works
 

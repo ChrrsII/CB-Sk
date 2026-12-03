@@ -1,0 +1,51 @@
+@page "/g/{Slug}/join/return"
+@attribute [Authorize(Policy = "Student")]
+@inject AppDbContext Db
+@inject UserManager<AppUser> Users
+@inject AuthenticationStateProvider AuthProvider
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["return.title"]</PageTitle>
+
+<div class="form-card text-center">
+    @if (payment is null)
+    {
+        <h1 class="h4">@L["join.notfound"]</h1>
+        <a href="/groups">@L["join.back"]</a>
+    }
+    else if (payment.Status == PaymentStatus.Paid)
+    {
+        <h1 class="h4 text-success">@L["return.paid"]</h1>
+        <p>@L.Format("return.paid.note", payment.Group!.Name)</p>
+        <a class="btn btn-primary" href="/groups">@L["join.back"]</a>
+    }
+    else if (payment.Status == PaymentStatus.Failed)
+    {
+        <h1 class="h4 text-danger">@L["return.failed"]</h1>
+        <p>@L["return.failed.note"]</p>
+        <a class="btn btn-primary" href="/g/@payment.Group!.Slug/join">@L["return.try_again"]</a>
+    }
+    else
+    {
+        <h1 class="h4">@L["return.pending"]</h1>
+        <p>@L["return.pending.note"]</p>
+        <a class="btn btn-outline-primary" href="@Http.Request.Path@Http.Request.QueryString">@L["return.refresh"]</a>
+    }
+</div>
+
+@code {
+    [Parameter] public string Slug { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "payment")] public int PaymentId { get; set; }
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+
+    private Payment? payment;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthProvider.GetAuthenticationStateAsync()).User;
+        var userId = Users.GetUserId(user);
+        // A student only sees their own payments.
+        payment = await Db.Payments.Include(p => p.Group)
+            .FirstOrDefaultAsync(p => p.Id == PaymentId && p.StudentId == userId && p.Group!.Slug == Slug);
+    }
+}

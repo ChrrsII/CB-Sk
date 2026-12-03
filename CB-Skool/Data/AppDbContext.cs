@@ -9,6 +9,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<Group> Groups => Set<Group>();
     public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
+    public DbSet<JoinQuestion> JoinQuestions => Set<JoinQuestion>();
     public DbSet<NotificationSetting> NotificationSettings => Set<NotificationSetting>();
     public DbSet<GroupChatSetting> GroupChatSettings => Set<GroupChatSetting>();
     public DbSet<UserBlock> UserBlocks => Set<UserBlock>();
@@ -62,8 +63,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(x => x.Slug).HasMaxLength(60);
             e.Property(x => x.Name).HasMaxLength(100);
             e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.Currency).HasMaxLength(3);
             e.HasIndex(x => x.Slug).IsUnique();
             e.HasOne(x => x.Owner).WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        b.Entity<JoinQuestion>(e =>
+        {
+            e.Property(x => x.Text).HasMaxLength(200);
+            e.HasOne(x => x.Group).WithMany(g => g.JoinQuestions).HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<GroupMember>(e =>
@@ -114,6 +122,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
         b.Entity<Payment>(e =>
         {
             e.Property(x => x.Provider).HasMaxLength(30);
+            e.Property(x => x.Method).HasMaxLength(20);
             e.Property(x => x.ProviderRef).HasMaxLength(100);
             e.Property(x => x.Currency).HasMaxLength(3);
             e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.NoAction);

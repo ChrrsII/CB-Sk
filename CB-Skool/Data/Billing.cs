@@ -23,6 +23,9 @@ public class Payment
     public int GroupId { get; set; }
     public Group? Group { get; set; }
     public string Provider { get; set; } = "";
+
+    /// <summary>instapay, fawry, wallet or card.</summary>
+    public string Method { get; set; } = "";
     public string? ProviderRef { get; set; }
     public long GrossMinor { get; set; }
 
@@ -34,6 +37,9 @@ public class Payment
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public DateTime? PaidUtc { get; set; }
     public long RefundedMinor { get; set; }
+
+    /// <summary>The student's answers to the join questions, copied to the membership when the payment succeeds.</summary>
+    public string? JoinAnswersJson { get; set; }
 }
 
 public class Subscription
