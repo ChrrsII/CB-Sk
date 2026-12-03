@@ -52,11 +52,12 @@ public abstract class GroupPageBase : ComponentBase
     protected DateTime Local(DateTime utc) => TimeDisplay.ToUserTime(utc, TimeZoneId);
 
     /// <summary>Turns a time typed in the viewer's own time zone into UTC for storage.</summary>
-    protected DateTime ToUtc(DateTime local)
+    protected DateTime ToUtc(DateTime local, string? zoneId = null)
     {
         try
         {
-            var tz = string.IsNullOrEmpty(TimeZoneId) ? TimeZoneInfo.Local : TimeZoneInfo.FindSystemTimeZoneById(TimeZoneId);
+            zoneId ??= TimeZoneId;
+            var tz = string.IsNullOrEmpty(zoneId) ? TimeZoneInfo.Local : TimeZoneInfo.FindSystemTimeZoneById(zoneId);
             return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), tz);
         }
         catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException)

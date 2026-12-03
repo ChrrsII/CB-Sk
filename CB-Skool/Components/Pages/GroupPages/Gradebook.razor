@@ -1,0 +1,145 @@
+@page "/g/{Slug}/classroom/{CourseId:int}/gradebook"
+@attribute [Authorize]
+@inherits CoursePageBase
+@inject RosterService Roster
+@inject WorkService Work
+@inject NotificationService Notifications
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["t7.title"]</PageTitle>
+
+@if (Group is not null && Course is not null)
+{
+    <GroupHeader Group="Group" Active="/classroom" />
+    <p><a href="@CourseUrl">← @Course.Title</a></p>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <h2 class="h4 mb-0">@L["t7.title"]</h2>
+        <a class="btn btn-sm btn-outline-secondary ms-auto" href="@($"{CourseUrl}/gradebook.csv")" download>@L["csv.export"]</a>
+    </div>
+    <p class="small text-muted">@L["t7.note"]</p>
+
+    <form method="post" @formname="gradebook" @onsubmit="Save">
+        <AntiforgeryToken />
+        @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
+        @if (saved) { <div class="alert alert-success">@L["saved"]</div> }
+
+        @if (students.Count == 0 || items.Count == 0)
+        {
+            <p class="text-muted">@L["t7.empty"]</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-bordered align-middle text-center">
+                    <thead>
+                        <tr>
+                            <th class="text-start">@L["t5.student"]</th>
+                            @foreach (var i in items)
+                            {
+                                <th><a class="text-reset" href="@Link(i)">@i.Title</a><div class="small text-muted fw-normal">/ @MaxOf(i).ToString("0.##")</div></th>
+                            }
+                            <th>@L["grades.total"]</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var s in students)
+                        {
+                            var mine = rows[s.UserId];
+                            var graded = mine.Where(r => r.Score is not null).ToList();
+                            <tr>
+                                <td class="text-start">@s.Name</td>
+                                @foreach (var i in items)
+                                {
+                                    var r = mine.FirstOrDefault(x => x.Item.Id == i.Id);
+                                    <td>
+                                        @if (i.Type == WorkType.ExternalForm)
+                                        {
+                                            <input name="@($"f_{i.Id}_{s.UserId}")" type="number" min="0" max="@i.MaxScore.ToString("0.##", CultureInfo.InvariantCulture)" step="0.01" class="form-control form-control-sm" style="min-width: 5rem" dir="ltr" value="@(r?.Score?.ToString("0.##", CultureInfo.InvariantCulture))" />
+                                        }
+                                        else
+                                        {
+                                            @(r?.Score is null ? "—" : r.Score.Value.ToString("0.##"))
+                                        }
+                                    </td>
+                                }
+                                <td class="fw-bold">@(graded.Sum(r => r.Score!.Value).ToString("0.##")) / @(graded.Sum(r => r.Max).ToString("0.##"))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (items.Any(i => i.Type == WorkType.ExternalForm))
+            {
+                <button type="submit" class="btn btn-primary">@L["t7.save_forms"]</button>
+            }
+        }
+    </form>
+}
+
+@code {
+    private List<RosterStudent> students = [];
+    private List<WorkItem> items = [];
+    private Dictionary<string, List<WorkRow>> rows = [];
+    private Dictionary<int, decimal> quizMax = [];
+    private string? error;
+    private bool saved;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadCourseAsync(requireAccess: false, staffOnly: true)) return;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        students = await Roster.StudentsAsync(Group!.Id, Course);
+        items = (await Db.WorkItems.Where(w => w.CourseId == CourseId && w.IsPublished).OrderBy(w => w.DueUtc ?? w.ClosesUtc ?? DateTime.MaxValue).ThenBy(w => w.Id).ToListAsync())
+            .Where(CourseRules.IsPublishedNow).ToList();
+        rows = [];
+        foreach (var s in students) rows[s.UserId] = await Work.GetRowsAsync(CourseId, s.UserId);
+        var ids = items.Select(i => i.Id).ToList();
+        quizMax = await Db.QuizQuestions.Where(q => ids.Contains(q.WorkItemId)).GroupBy(q => q.WorkItemId)
+            .Select(g => new { g.Key, T = g.Sum(q => q.Points) }).ToDictionaryAsync(x => x.Key, x => x.T);
+    }
+
+    private decimal MaxOf(WorkItem i) => i.Type == WorkType.Quiz ? quizMax.GetValueOrDefault(i.Id) : i.MaxScore;
+
+    private string Link(WorkItem i) =>
+        $"{CourseUrl}/work/{(i.Type == WorkType.Quiz ? "quiz" : i.Type == WorkType.ExternalForm ? "form" : "assignment")}/{i.Id}/submissions";
+
+    /// <summary>Scores of external forms are typed by hand. Assignments and quizzes are graded on their own screens.</summary>
+    private async Task Save()
+    {
+        await LoadAsync();
+        foreach (var item in items.Where(i => i.Type == WorkType.ExternalForm))
+        {
+            var existing = await Db.WorkSubmissions.Where(x => x.WorkItemId == item.Id).ToListAsync();
+            foreach (var s in students)
+            {
+                var raw = Posted($"f_{item.Id}_{s.UserId}");
+                var sub = existing.FirstOrDefault(x => x.StudentId == s.UserId);
+                decimal? score = null;
+                if (!string.IsNullOrWhiteSpace(raw))
+                {
+                    if (!decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) || v < 0 || v > item.MaxScore) { error = "err.t6_score"; return; }
+                    score = v;
+                }
+                if (sub is null && score is null) continue;
+                if (sub is not null && sub.Score == score) continue;
+
+                var isNew = sub is null;
+                sub ??= new WorkSubmission { WorkItemId = item.Id, StudentId = s.UserId };
+                sub.Score = score;
+                sub.Status = score is null ? SubmissionStatus.Submitted : SubmissionStatus.Graded;
+                sub.GradedUtc = score is null ? null : DateTime.UtcNow;
+                if (isNew) Db.WorkSubmissions.Add(sub);
+                if (score is not null)
+                    await Notifications.AddAsync(s.UserId, NotificationTypes.WorkGraded, name: item.Title, groupId: Group!.Id, url: $"{CourseUrl}/grades");
+            }
+        }
+        await Db.SaveChangesAsync();
+        await LoadAsync();
+        saved = true;
+    }
+}

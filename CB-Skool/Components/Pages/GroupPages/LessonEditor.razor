@@ -1,0 +1,98 @@
+@page "/g/{Slug}/classroom/{CourseId:int}/lesson/{LessonId:int}/edit"
+@attribute [Authorize]
+@inherits CoursePageBase
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["t2.title"]</PageTitle>
+
+@if (Group is not null && Course is not null && lesson is not null)
+{
+    <GroupHeader Group="Group" Active="/classroom" />
+    <p><a href="@($"{CourseUrl}/edit")">← @L["t1.title"]</a> · <a href="@($"{CourseUrl}/lesson/{lesson.Id}")">@L["t2.preview"]</a></p>
+    <h2 class="h4">@L["t2.title"]</h2>
+
+    <form method="post" @formname="lesson-editor" @onsubmit="Act" class="form-card" style="max-width: 800px">
+        <AntiforgeryToken />
+        @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
+        @if (saved) { <div class="alert alert-success">@L["saved"]</div> }
+
+        <div class="mb-3"><label class="form-label">@L["work.title"]</label><input name="title" class="form-control" maxlength="150" value="@lesson.Title" /></div>
+        <div class="mb-3">
+            <label class="form-label">@L["t2.video"]</label>
+            <input name="video" class="form-control" dir="ltr" maxlength="500" value="@lesson.VideoUrl" />
+            <div class="form-text">@L["t2.video.help"]</div>
+        </div>
+        <div class="mb-3"><label class="form-label">@L["t2.body"]</label><textarea name="body" class="form-control" rows="8" maxlength="10000">@lesson.Body</textarea></div>
+        <div class="mb-3">
+            <label class="form-label">@L["t2.files"]</label>
+            <textarea name="files" class="form-control" rows="3" maxlength="2000" dir="ltr">@lesson.FilesText</textarea>
+            <div class="form-text">@L["t2.files.help"]</div>
+        </div>
+        <div class="row g-2 mb-3">
+            <div class="col-6"><label class="form-label">@L["t1.drip"]</label><input name="drip" type="number" min="0" max="3650" class="form-control" dir="ltr" value="@lesson.DripDays" /></div>
+            <div class="col-6">
+                <label class="form-label">@L["t1.status"]</label>
+                <select name="published" class="form-select">
+                    <option value="1" selected="@lesson.IsPublished">@L["status.published"]</option>
+                    <option value="0" selected="@(!lesson.IsPublished)">@L["course.draft"]</option>
+                </select>
+            </div>
+        </div>
+        <div class="d-flex gap-2">
+            <button type="submit" name="do" value="save" class="btn btn-primary">@L["btn.save"]</button>
+            <button type="submit" name="do" value="delete" class="btn btn-outline-danger ms-auto" onclick="@ConfirmJs("t1.confirm_lesson")">@L["act.delete"]</button>
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter] public int LessonId { get; set; }
+
+    private Lesson? lesson;
+    private string? error;
+    private bool saved;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadCourseAsync(requireAccess: false, staffOnly: true)) return;
+        lesson = await Db.Lessons.FirstOrDefaultAsync(l => l.Id == LessonId && l.CourseId == CourseId);
+        if (lesson is null) Nav.NavigateTo($"{CourseUrl}/edit");
+    }
+
+    private string ConfirmJs(string key) => "return confirm('" + L[key].Replace("'", "\\'") + "')";
+
+    private async Task Act()
+    {
+        if (lesson is null) return;
+        if (Posted("do") == "delete")
+        {
+            Db.Lessons.Remove(lesson);
+            await Db.SaveChangesAsync();
+            Nav.NavigateTo($"{CourseUrl}/edit", forceLoad: true);
+            return;
+        }
+
+        var title = Posted("title")?.Trim() ?? "";
+        if (title.Length == 0) { error = "err.t1_name"; return; }
+        var video = Posted("video")?.Trim();
+        if (!string.IsNullOrEmpty(video) && !IsHttpUrl(video)) { error = "err.post_link"; return; }
+
+        // Every attached link must be a real web address, one per line.
+        var files = Posted("files")?.Trim();
+        if (!string.IsNullOrEmpty(files))
+        {
+            var lines = files.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (ParseLinks(files).Count != lines.Length) { error = "err.t2_files"; return; }
+        }
+
+        lesson.Title = Cut(title, 150);
+        lesson.VideoUrl = string.IsNullOrEmpty(video) ? null : video;
+        var body = Posted("body")?.Trim();
+        lesson.Body = string.IsNullOrEmpty(body) ? null : Cut(body, 10000);
+        lesson.FilesText = string.IsNullOrEmpty(files) ? null : Cut(files, 2000);
+        lesson.DripDays = int.TryParse(Posted("drip"), out var d) && d >= 0 ? d : null;
+        lesson.IsPublished = Posted("published") != "0";
+        await Db.SaveChangesAsync();
+        saved = true;
+    }
+}

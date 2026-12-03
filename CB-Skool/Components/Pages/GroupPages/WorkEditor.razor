@@ -1,0 +1,149 @@
+@page "/g/{Slug}/classroom/{CourseId:int}/work/assignment/new"
+@page "/g/{Slug}/classroom/{CourseId:int}/work/assignment/{ItemId:int}/edit"
+@page "/g/{Slug}/classroom/{CourseId:int}/work/form/new"
+@page "/g/{Slug}/classroom/{CourseId:int}/work/form/{ItemId:int}/edit"
+@attribute [Authorize]
+@inherits CoursePageBase
+@inject WorkNotifier Notifier
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@(isForm ? L["t4.form_title"] : L["t3.title"])</PageTitle>
+
+@if (Group is not null && Course is not null)
+{
+    <GroupHeader Group="Group" Active="/classroom" />
+    <p><a href="@CourseUrl">← @Course.Title</a></p>
+    <h2 class="h4">@(isForm ? L["t4.form_title"] : L["t3.title"])</h2>
+
+    <form method="post" @formname="work-editor" @onsubmit="Act" class="form-card" style="max-width: 800px">
+        <AntiforgeryToken />
+        @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
+        @if (saved) { <div class="alert alert-success">@L["saved"]</div> }
+
+        <div class="mb-3"><label class="form-label">@L["work.title"]</label><input name="title" class="form-control" maxlength="150" value="@item.Title" /></div>
+        <div class="mb-3"><label class="form-label">@L["t3.instructions"]</label><textarea name="instructions" class="form-control" rows="5" maxlength="5000">@item.Instructions</textarea></div>
+        @if (isForm)
+        {
+            <div class="mb-3">
+                <label class="form-label">@L["t4.form_link"]</label>
+                <input name="external" class="form-control" dir="ltr" maxlength="500" value="@item.ExternalUrl" />
+                <div class="form-text">@L["t4.form_link.help"]</div>
+            </div>
+        }
+        else
+        {
+            <div class="mb-3">
+                <label class="form-label">@L["t2.files"]</label>
+                <textarea name="files" class="form-control" rows="3" maxlength="2000" dir="ltr">@item.FilesText</textarea>
+                <div class="form-text">@L["t2.files.help"]</div>
+            </div>
+        }
+        <div class="row g-2 mb-3">
+            <div class="col-12 col-md-4"><label class="form-label">@L["work.due"]</label><input name="due" type="datetime-local" class="form-control" dir="ltr" value="@(item.DueUtc is null ? "" : Local(item.DueUtc.Value).ToString("yyyy-MM-ddTHH:mm"))" /></div>
+            <div class="col-6 col-md-4"><label class="form-label">@L["work.max"]</label><input name="max" type="number" min="0" step="0.01" class="form-control" dir="ltr" value="@item.MaxScore.ToString("0.##", CultureInfo.InvariantCulture)" /></div>
+            <div class="col-6 col-md-4"><label class="form-label">@L["t3.publish_at"]</label><input name="publishat" type="datetime-local" class="form-control" dir="ltr" value="@(item.PublishUtc is null ? "" : Local(item.PublishUtc.Value).ToString("yyyy-MM-ddTHH:mm"))" /></div>
+        </div>
+        @if (!isForm)
+        {
+            <div class="form-check"><input type="checkbox" class="form-check-input" id="late" name="late" value="1" checked="@item.AllowLate" /><label class="form-check-label" for="late">@L["t3.allow_late"]</label></div>
+            <div class="form-check mb-3"><input type="checkbox" class="form-check-input" id="resub" name="resubmit" value="1" checked="@item.AllowResubmit" /><label class="form-check-label" for="resub">@L["t3.allow_resubmit"]</label></div>
+        }
+        <div class="mb-3">
+            <label class="form-label">@L["t1.status"]</label>
+            <select name="published" class="form-select w-auto">
+                <option value="1" selected="@item.IsPublished">@L["status.published"]</option>
+                <option value="0" selected="@(!item.IsPublished)">@L["course.draft"]</option>
+            </select>
+            <div class="form-text">@L["t3.notify.help"]</div>
+        </div>
+        <div class="d-flex gap-2">
+            <button type="submit" name="do" value="save" class="btn btn-primary">@L["btn.save"]</button>
+            @if (item.Id != 0)
+            {
+                <a class="btn btn-outline-secondary" href="@($"{CourseUrl}/work/{(isForm ? "form" : "assignment")}/{item.Id}/submissions")">@L["t5.title"]</a>
+                <button type="submit" name="do" value="delete" class="btn btn-outline-danger ms-auto" onclick="@ConfirmJs("t3.confirm_delete")">@L["act.delete"]</button>
+            }
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter] public int ItemId { get; set; }
+
+    private WorkItem item = new();
+    private bool isForm;
+    private string? error;
+    private bool saved;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadCourseAsync(requireAccess: false, staffOnly: true)) return;
+        isForm = Nav.ToBaseRelativePath(Nav.Uri).Contains("/work/form/");
+
+        if (ItemId == 0)
+        {
+            item = new WorkItem { CourseId = CourseId, Type = isForm ? WorkType.ExternalForm : WorkType.Assignment, IsPublished = false };
+            return;
+        }
+        var existing = await Db.WorkItems.FirstOrDefaultAsync(w => w.Id == ItemId && w.CourseId == CourseId && w.Type != WorkType.Quiz);
+        if (existing is null) { Nav.NavigateTo(CourseUrl); return; }
+        item = existing;
+        isForm = item.Type == WorkType.ExternalForm;
+    }
+
+    private string ConfirmJs(string key) => "return confirm('" + L[key].Replace("'", "\\'") + "')";
+
+    private DateTime? ParseLocal(string? s) =>
+        DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? ToUtc(d) : null;
+
+    private async Task Act()
+    {
+        if (Posted("do") == "delete" && item.Id != 0)
+        {
+            Db.WorkItems.Remove(item);
+            await Db.SaveChangesAsync();
+            Nav.NavigateTo(CourseUrl, forceLoad: true);
+            return;
+        }
+
+        var title = Posted("title")?.Trim() ?? "";
+        if (title.Length == 0) { error = "err.t1_name"; return; }
+        if (!decimal.TryParse(Posted("max"), NumberStyles.Number, CultureInfo.InvariantCulture, out var max) || max < 0 || max > 100000) { error = "err.t3_max"; return; }
+
+        string? external = null, files = null;
+        if (isForm)
+        {
+            external = Posted("external")?.Trim();
+            if (!IsHttpUrl(external)) { error = "err.t4_form_link"; return; }
+        }
+        else
+        {
+            files = Posted("files")?.Trim();
+            if (!string.IsNullOrEmpty(files) && ParseLinks(files).Count != files.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length)
+            { error = "err.t2_files"; return; }
+        }
+
+        var instructions = Posted("instructions")?.Trim();
+        item.Title = Cut(title, 150);
+        item.Instructions = string.IsNullOrEmpty(instructions) ? null : Cut(instructions, 5000);
+        item.ExternalUrl = external;
+        item.FilesText = string.IsNullOrEmpty(files) ? null : Cut(files, 2000);
+        item.DueUtc = ParseLocal(Posted("due"));
+        item.PublishUtc = ParseLocal(Posted("publishat"));
+        item.MaxScore = max;
+        item.AllowLate = isForm || Posted("late") == "1";
+        item.AllowResubmit = isForm || Posted("resubmit") == "1";
+        item.IsPublished = Posted("published") != "0";
+
+        var isNew = item.Id == 0;
+        if (isNew) Db.WorkItems.Add(item);
+        await Db.SaveChangesAsync();
+
+        // Students are told once, the first time the item is published and visible.
+        await Notifier.NotifyIfDueAsync(item);
+
+        if (isNew) { Nav.NavigateTo($"{CourseUrl}/work/{(isForm ? "form" : "assignment")}/{item.Id}/edit", forceLoad: true); return; }
+        saved = true;
+    }
+}

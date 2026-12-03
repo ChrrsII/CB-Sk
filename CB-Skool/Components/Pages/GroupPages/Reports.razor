@@ -1,0 +1,179 @@
+@page "/g/{Slug}/classroom/{CourseId:int}/reports"
+@attribute [Authorize]
+@inherits CoursePageBase
+@inject ReportService Reports
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["t8.title"]</PageTitle>
+
+@if (Group is not null && Course is not null)
+{
+    <GroupHeader Group="Group" Active="/classroom" />
+    <p><a href="@CourseUrl">← @Course.Title</a></p>
+    <h2 class="h4">@L["t8.title"]</h2>
+
+    <form method="post" @formname="reports" @onsubmit="Act">
+        <AntiforgeryToken />
+        @if (notice is not null) { <div class="alert alert-success">@notice</div> }
+        @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
+
+        <div class="card card-body mb-4">
+            <h3 class="h6">@L["t8.schedule"]</h3>
+            <div class="row g-2 align-items-end">
+                <div class="col-6 col-md-3">
+                    <label class="form-label">@L["t8.weekday"]</label>
+                    <select name="day" class="form-select">
+                        @for (var d = 0; d < 7; d++)
+                        {
+                            <option value="@d" selected="@(setting.DayOfWeek == d)">@DayName((DayOfWeek)d)</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-3"><label class="form-label">@L["cal.time"]</label><input name="time" type="time" class="form-control" dir="ltr" value="@($"{setting.MinutesAfterMidnight / 60:00}:{setting.MinutesAfterMidnight % 60:00}")" /></div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label">@L["t8.mode"]</label>
+                    <select name="auto" class="form-select">
+                        <option value="1" selected="@setting.AutoSend">@L["t8.mode.auto"]</option>
+                        <option value="0" selected="@(!setting.AutoSend)">@L["t8.mode.review"]</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-2"><button type="submit" name="do" value="settings" class="btn btn-primary w-100">@L["btn.save"]</button></div>
+            </div>
+            <div class="form-text">@L["t8.schedule.help"] (@(Http.User.FindFirst("time_zone")?.Value ?? "UTC"))</div>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <strong>@L["reports.week_of"] @week.ToString("yyyy-MM-dd")</strong>
+            <a class="btn btn-sm btn-outline-secondary" href="@($"{CourseUrl}/reports?week={week.AddDays(-7):yyyy-MM-dd}")">‹ @L["cal.prev"]</a>
+            <a class="btn btn-sm btn-outline-secondary" href="@($"{CourseUrl}/reports?week={week.AddDays(7):yyyy-MM-dd}")">@L["cal.next"] ›</a>
+            <button type="submit" name="do" value="generate" class="btn btn-sm btn-outline-primary ms-auto">@L["t8.generate"]</button>
+            @if (reports.Any(r => r.Status == ReportStatus.Draft))
+            {
+                <button type="submit" name="do" value="sendall" class="btn btn-sm btn-primary" onclick="@ConfirmJs("t8.confirm_send_all")">@L["t8.send_all"]</button>
+            }
+        </div>
+
+        @if (reports.Count == 0)
+        {
+            <p class="text-muted">@L["t8.empty"]</p>
+        }
+        @foreach (var r in reports)
+        {
+            <div class="card mb-3">
+                <div class="card-header d-flex justify-content-between">
+                    <strong>@names.GetValueOrDefault(r.StudentId)</strong>
+                    <span class="badge text-bg-@(r.Status == ReportStatus.Sent ? "success" : "secondary")">@(r.Status == ReportStatus.Sent ? L["t8.sent"] : L["t8.draft"])</span>
+                </div>
+                <div class="card-body">
+                    @if (r.Status == ReportStatus.Sent)
+                    {
+                        <div style="white-space: pre-wrap">@r.Summary</div>
+                        @if (!string.IsNullOrWhiteSpace(r.TeacherNote)) { <hr /><div class="small text-muted">@L["reports.note"]</div><div style="white-space: pre-wrap">@r.TeacherNote</div> }
+                    }
+                    else
+                    {
+                        <textarea name="@("s_" + r.Id)" class="form-control mb-2" rows="5" maxlength="5000">@r.Summary</textarea>
+                        <textarea name="@("n_" + r.Id)" class="form-control mb-2" rows="2" maxlength="2000" placeholder="@L["t8.note"]">@r.TeacherNote</textarea>
+                        <div class="d-flex gap-2">
+                            <button type="submit" name="do" value="@("save:" + r.Id)" class="btn btn-sm btn-outline-primary">@L["btn.save"]</button>
+                            <button type="submit" name="do" value="@("send:" + r.Id)" class="btn btn-sm btn-primary">@L["t8.send_now"]</button>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </form>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "week")] private string? weekQuery { get; set; }
+
+    private CourseReportSetting setting = new();
+    private DateTime week;
+    private List<WeeklyReport> reports = [];
+    private Dictionary<string, string> names = [];
+    private string? error, notice;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadCourseAsync(requireAccess: false, staffOnly: true)) return;
+        await LoadAsync();
+    }
+
+    private string DayName(DayOfWeek d) =>
+        (L.Lang == "ar" ? new CultureInfo("ar-EG") : new CultureInfo("en-US")).DateTimeFormat.GetDayName(d);
+
+    private string ConfirmJs(string key) => "return confirm('" + L[key].Replace("'", "\\'") + "')";
+
+    private async Task LoadAsync()
+    {
+        setting = await Db.CourseReportSettings.FirstOrDefaultAsync(s => s.CourseId == CourseId) ?? new CourseReportSetting { CourseId = CourseId };
+        week = DateTime.TryParseExact(weekQuery, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var w)
+            ? w : ReportService.WeekFor(Local(DateTime.UtcNow), setting.DayOfWeek);
+        reports = await Db.WeeklyReports.Where(r => r.CourseId == CourseId && r.WeekStart == week.Date).ToListAsync();
+        var ids = reports.Select(r => r.StudentId).ToList();
+        names = await Db.Users.Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
+        reports = reports.OrderBy(r => names.GetValueOrDefault(r.StudentId)).ToList();
+    }
+
+    private async Task Act()
+    {
+        var act = Posted("do") ?? "";
+        var i = act.IndexOf(':');
+        var (verb, arg) = i >= 0 ? (act[..i], act[(i + 1)..]) : (act, "");
+        await LoadAsync();
+
+        switch (verb)
+        {
+            case "settings":
+            {
+                var s = await Db.CourseReportSettings.FirstOrDefaultAsync(x => x.CourseId == CourseId);
+                if (s is null) { s = new CourseReportSetting { CourseId = CourseId }; Db.CourseReportSettings.Add(s); }
+                s.DayOfWeek = int.TryParse(Posted("day"), out var d) && d is >= 0 and <= 6 ? d : 5;
+                s.AutoSend = Posted("auto") == "1";
+                if (TimeSpan.TryParse(Posted("time"), CultureInfo.InvariantCulture, out var t)) s.MinutesAfterMidnight = (int)t.TotalMinutes;
+                s.LastPreparedWeek = null;
+                await Db.SaveChangesAsync();
+                notice = L["saved"];
+                await LoadAsync();
+                break;
+            }
+            case "generate":
+            {
+                var tz = Http.User.FindFirst("time_zone")?.Value ?? "Africa/Cairo";
+                var n = await Reports.GenerateDraftsAsync(Course!, Group!, week, tz, L.Lang);
+                notice = L.Format("t8.generated", n);
+                await LoadAsync();
+                break;
+            }
+            case "save" or "send" when int.TryParse(arg, out var id):
+            {
+                var r = reports.FirstOrDefault(x => x.Id == id);
+                if (r is null || r.Status == ReportStatus.Sent) break;
+                r.Summary = Cut(Posted("s_" + id) ?? r.Summary, 5000);
+                var note = Posted("n_" + id)?.Trim();
+                r.TeacherNote = string.IsNullOrEmpty(note) ? null : Cut(note, 2000);
+                await Db.SaveChangesAsync();
+                if (verb == "send") { await Reports.SendAsync(r, Course!.Title); notice = L["t8.sent_ok"]; }
+                else notice = L["saved"];
+                await LoadAsync();
+                break;
+            }
+            case "sendall":
+            {
+                foreach (var r in reports.Where(r => r.Status == ReportStatus.Draft).ToList())
+                {
+                    r.Summary = Cut(Posted("s_" + r.Id) ?? r.Summary, 5000);
+                    var note = Posted("n_" + r.Id)?.Trim();
+                    r.TeacherNote = string.IsNullOrEmpty(note) ? null : Cut(note, 2000);
+                    await Db.SaveChangesAsync();
+                    await Reports.SendAsync(r, Course!.Title);
+                }
+                notice = L["t8.sent_ok"];
+                await LoadAsync();
+                break;
+            }
+        }
+    }
+}

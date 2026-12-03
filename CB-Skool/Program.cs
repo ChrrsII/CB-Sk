@@ -76,6 +76,10 @@ builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<JoinService>();
 builder.Services.AddScoped<GroupService>();
 builder.Services.AddScoped<WorkService>();
+builder.Services.AddScoped<RosterService>();
+builder.Services.AddScoped<WorkNotifier>();
+builder.Services.AddScoped<ReportService>();
+builder.Services.AddHostedService<BackgroundJobs>();
 builder.Services.AddScoped<PaymentService>();
 builder.Services.AddSingleton<PaymentProviderRegistry>();
 // Real providers (Instapay, Fawry, wallets, cards) are registered here as IPaymentProvider when they are built.
@@ -155,6 +159,8 @@ app.MapPost("/logout", async ([FromForm] string? returnUrl, SignInManager<AppUse
     await signInManager.SignOutAsync();
     return Results.LocalRedirect("/");
 });
+
+app.MapStaffExports();
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

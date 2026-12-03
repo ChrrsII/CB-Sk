@@ -39,6 +39,35 @@
         @if (!Course.IsPublished) { <div class="alert alert-secondary">@L["course.draft"]</div> }
         <CourseTabs Slug="@Slug" CourseId="CourseId" Active="lessons" />
 
+        @if (IsStaff)
+        {
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <a class="btn btn-sm btn-primary" href="@($"{CourseUrl}/edit")">@L["t1.title"]</a>
+                <a class="btn btn-sm btn-outline-primary" href="@($"{CourseUrl}/work/assignment/new")">@L["t3.new"]</a>
+                <a class="btn btn-sm btn-outline-primary" href="@($"{CourseUrl}/work/quiz/new")">@L["t4.new"]</a>
+                <a class="btn btn-sm btn-outline-primary" href="@($"{CourseUrl}/work/form/new")">@L["t4.new_form"]</a>
+                <a class="btn btn-sm btn-outline-secondary" href="@($"{CourseUrl}/gradebook")">@L["t7.title"]</a>
+                <a class="btn btn-sm btn-outline-secondary" href="@($"{CourseUrl}/reports")">@L["t8.title"]</a>
+            </div>
+            @if (staffWork.Count > 0)
+            {
+                <div class="card mb-3">
+                    <div class="card-header fw-bold">@L["course.tab.work"]</div>
+                    <ul class="list-group list-group-flush">
+                        @foreach (var w in staffWork)
+                        {
+                            var kind = w.Type == WorkType.Quiz ? "quiz" : w.Type == WorkType.ExternalForm ? "form" : "assignment";
+                            <li class="list-group-item d-flex flex-wrap gap-2 align-items-center">
+                                <span class="me-auto">@w.Title <span class="badge text-bg-light">@L["work.type." + w.Type]</span>@if (!w.IsPublished) { <span class="badge text-bg-secondary ms-1">@L["course.draft"]</span> }</span>
+                                <a class="btn btn-sm btn-outline-secondary" href="@($"{CourseUrl}/work/{kind}/{w.Id}/edit")">@L["btn.edit"]</a>
+                                <a class="btn btn-sm btn-outline-primary" href="@($"{CourseUrl}/work/{kind}/{w.Id}/submissions")">@L["t5.title"]</a>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            }
+        }
+
         @if (!IsStaff)
         {
             <div class="mb-3">
@@ -85,6 +114,7 @@
 
     private List<Lesson> lessons = [];
     private List<CourseModule> modules = [];
+    private List<WorkItem> staffWork = [];
     private HashSet<int> done = [];
     private int doneCount, totalCount;
 
@@ -98,6 +128,7 @@
             .OrderBy(l => l.SortOrder).ThenBy(l => l.Id).ToListAsync();
         done = (await Db.LessonCompletions.Where(c => c.UserId == UserId && c.Lesson!.CourseId == CourseId)
             .Select(c => c.LessonId).ToListAsync()).ToHashSet();
+        if (IsStaff) staffWork = await Db.WorkItems.Where(w => w.CourseId == CourseId).OrderBy(w => w.Id).ToListAsync();
         var published = lessons.Where(l => l.IsPublished).ToList();
         totalCount = published.Count;
         doneCount = published.Count(l => done.Contains(l.Id));

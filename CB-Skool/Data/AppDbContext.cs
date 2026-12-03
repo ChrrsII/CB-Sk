@@ -27,6 +27,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<AttemptAnswer> AttemptAnswers => Set<AttemptAnswer>();
     public DbSet<WeeklyReport> WeeklyReports => Set<WeeklyReport>();
     public DbSet<CoursePurchase> CoursePurchases => Set<CoursePurchase>();
+    public DbSet<CourseReportSetting> CourseReportSettings => Set<CourseReportSetting>();
+    public DbSet<EventAttendance> EventAttendances => Set<EventAttendance>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
     public DbSet<EventRsvp> EventRsvps => Set<EventRsvp>();
     public DbSet<NotificationSetting> NotificationSettings => Set<NotificationSetting>();
@@ -222,6 +224,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(x => x.TeacherNote).HasMaxLength(2000);
             e.HasIndex(x => new { x.CourseId, x.StudentId, x.WeekStart }).IsUnique();
             e.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<CourseReportSetting>(e =>
+        {
+            e.HasIndex(x => x.CourseId).IsUnique();
+            e.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<EventAttendance>(e =>
+        {
+            e.Property(x => x.UserId).HasMaxLength(450);
+            e.HasIndex(x => new { x.EventId, x.UserId, x.OccurrenceUtc }).IsUnique();
+            e.HasOne(x => x.Event).WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<CoursePurchase>(e =>

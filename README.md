@@ -51,6 +51,16 @@ Password-reset emails are only written to the console log until a real sender re
 | C5 Take quiz | `…/work/quiz/{id}` | `GroupPages/QuizTake.razor` |
 | C6 Quiz result | `…/work/quiz/{id}/result/{attemptId}` | `GroupPages/QuizResult.razor` |
 | C7 Grades and reports | `…/grades` | `GroupPages/Grades.razor` |
+| T1 Course editor | `…/classroom/{id}/edit` | `GroupPages/CourseEditor.razor` |
+| T2 Lesson editor | `…/lesson/{id}/edit` | `GroupPages/LessonEditor.razor` |
+| T3 Assignment editor | `…/work/assignment/new`, `/{id}/edit` | `GroupPages/WorkEditor.razor` |
+| T4 Quiz editor | `…/work/quiz/new`, `/{id}/edit` (forms: `…/work/form/new`, `/{id}/edit`) | `GroupPages/QuizEditor.razor`, `WorkEditor.razor` |
+| T5 Submissions | `…/work/{assignment|quiz|form}/{id}/submissions` (+ `/{id}/submissions.csv`) | `GroupPages/Submissions.razor`, `Services/StaffExports.cs` |
+| T6 Grade | `…/work/submissions/{id}`, `…/work/attempts/{id}` | `GroupPages/GradeWork.razor` |
+| T7 Gradebook | `…/classroom/{id}/gradebook` (+ `.csv`) | `GroupPages/Gradebook.razor` |
+| T8 Weekly reports | `…/classroom/{id}/reports` | `GroupPages/Reports.razor`, `Services/ReportService.cs` |
+| T9 Event editor | `/g/{slug}/calendar/new`, `/{id}/edit` | `GroupPages/EventEditor.razor` |
+| T10 Attendance | `/g/{slug}/calendar/{id}/attendance` | `GroupPages/Attendance.razor` |
 | G9 Join or pay | `/g/{slug}/join` (+ `/join/return`, `/dev/pay/{id}`) | `Components/Pages/Join.razor`, `JoinReturn.razor`, `DevPay.razor` |
 | R1 Parent dashboard (placeholder, lists linked children) | `/parent` | `Components/Pages/Parent/ParentHome.razor` |
 
@@ -145,6 +155,19 @@ INSERT INTO QuizQuestions (WorkItemId, Type, Text, Points, SortOrder) VALUES (@q
 ```
 
 After pulling, add one migration for everything since G9: `Add-Migration LearningScreens`, then `Update-Database`.
+
+### Notes on T1 to T10 (teaching tools)
+
+- For the Teacher and the Assistant only. Entry points: the course page (C1) shows an editor bar and the course's work list for staff; the classroom cards have Edit; the calendar has Add event; an event has Edit and Attendance. Only the Teacher sees Delete course.
+- **Content links, no uploads:** video, files and photos are links until file storage exists (the lesson and assignment editors say so).
+- **Notifications:** publishing an assignment, quiz or form tells students once (`WorkItems.NotifiedUtc`); items with a future publish time are announced by the background job. Grading and returning notify the student. Send reminder notifies students who have not submitted.
+- **Quiz editor:** choice questions take the right option number (starting at 1); short and long answers are marked in T6. Changing questions after students attempted does not re-grade old attempts.
+- **Gradebook (T7):** raw scores only, total earned out of possible for graded items. Scores of external forms are typed there. CSV export opens in Excel with Arabic names.
+- **Weekly reports (T8):** the schedule (weekday, time, automatic or review) is per course. `Services/BackgroundJobs.cs` runs every minute on the web server: it prepares drafts at the chosen time, sends them when "automatic" is on, sends event reminders, and announces scheduled work. It only works on a single server and while the site is running. The report text counts lessons completed, work due that week with its status and score, and attendance. Sending notifies the student and the linked parent on the website only.
+- **Events (T9, T10):** a time zone and a course limit ("everyone" or students of one course) can be set; a reminder is sent before the start. Attendance is Present or Absent per student for each occurrence of the event (the last 8 occurrences can be marked).
+- The old inline Add event form and the Going-list attendance on the Event page were replaced by T9 and T10.
+
+After pulling, add one migration for everything since C1 to C7: `Add-Migration TeachingTools`, then `Update-Database` (if you have not migrated since G9, one migration covers it all).
 
 ## How it works
 

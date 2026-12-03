@@ -53,64 +53,21 @@
 
         @if (IsStaff)
         {
-            <div class="card mb-3">
-                <div class="card-body">
-                    <h3 class="h6">@L["event.attendance"]</h3>
-                    @if (attendees.Count == 0)
-                    {
-                        <p class="text-muted small mb-0">@L["event.attendance.none"]</p>
-                    }
-                    else
-                    {
-                        <div class="small text-muted mb-2">@L["event.attendance.help"]</div>
-                        @foreach (var a in attendees)
-                        {
-                            <label class="d-block">
-                                <input type="checkbox" name="present" value="@a.UserId" checked="@a.Attended" class="form-check-input" />
-                                <span class="ms-1">@a.Name</span>
-                            </label>
-                        }
-                        <button type="submit" name="do" value="attendance" class="btn btn-sm btn-primary mt-2">@L["btn.save"]</button>
-                    }
-                </div>
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <a class="btn btn-outline-primary" href="@($"/g/{Slug}/calendar/{ev.Id}/edit")">@L["btn.edit"]</a>
+                <a class="btn btn-outline-primary" href="@($"/g/{Slug}/calendar/{ev.Id}/attendance")">@L["event.attendance"]</a>
             </div>
-
-            <details class="card card-body mb-3">
-                <summary class="fw-bold">@L["btn.edit"]</summary>
-                <div class="row g-2 mt-1">
-                    <div class="col-12"><input name="title" class="form-control" maxlength="150" value="@ev.Title" /></div>
-                    <div class="col-6 col-md-3"><input name="date" type="date" class="form-control" dir="ltr" value="@Local(ev.StartUtc).ToString("yyyy-MM-dd")" /></div>
-                    <div class="col-6 col-md-3"><input name="time" type="time" class="form-control" dir="ltr" value="@Local(ev.StartUtc).ToString("HH:mm")" /></div>
-                    <div class="col-6 col-md-3"><input name="duration" type="number" min="5" max="600" class="form-control" dir="ltr" value="@ev.DurationMinutes" /></div>
-                    <div class="col-6 col-md-3">
-                        <select name="repeat" class="form-select">
-                            <option value="0" selected="@(ev.Recurrence == EventRecurrence.None)">@L["cal.repeat.none"]</option>
-                            <option value="1" selected="@(ev.Recurrence == EventRecurrence.Weekly)">@L["cal.repeat.weekly"]</option>
-                            <option value="2" selected="@(ev.Recurrence == EventRecurrence.Monthly)">@L["cal.repeat.monthly"]</option>
-                        </select>
-                    </div>
-                    <div class="col-12"><input name="link" class="form-control" dir="ltr" maxlength="500" value="@ev.MeetingUrl" /></div>
-                    <div class="col-12"><textarea name="description" class="form-control" rows="2" maxlength="2000">@ev.Description</textarea></div>
-                    <div class="col-12 d-flex gap-2">
-                        <button type="submit" name="do" value="save" class="btn btn-primary">@L["btn.save"]</button>
-                        <button type="submit" name="do" value="delete" class="btn btn-outline-danger" onclick="@ConfirmJs("event.confirm_delete")">@L["act.delete"]</button>
-                    </div>
-                </div>
-            </details>
         }
     </form>
 }
 
 @code {
-    private sealed record Attendee(string UserId, string Name, bool Attended);
-
     [Parameter] public int EventId { get; set; }
 
     private CalendarEvent? ev;
     private DateTime next;
     private bool going;
     private int goingCount;
-    private List<Attendee> attendees = [];
     private string? error;
 
     private bool CanJoinNow => DateTime.UtcNow >= next.AddMinutes(-15) && DateTime.UtcNow <= next.AddMinutes(ev!.DurationMinutes);
@@ -126,18 +83,17 @@
     {
         ev = await Db.CalendarEvents.FirstOrDefaultAsync(e => e.Id == EventId && e.GroupId == Group!.Id);
         if (ev is null) return;
+        if (ev.CourseId is not null && !IsStaff)
+        {
+            // Only students who can open the course may see this event.
+            var course = await Db.Courses.FirstOrDefaultAsync(c => c.Id == ev.CourseId);
+            var bought = await Db.CoursePurchases.AnyAsync(p => p.CourseId == ev.CourseId && p.StudentId == UserId);
+            if (course is null || !CourseRules.HasAccess(course, false, bought)) { ev = null; return; }
+        }
         next = EventOccurrences.Next(ev, DateTime.UtcNow);
         goingCount = await Db.EventRsvps.CountAsync(r => r.EventId == ev.Id);
         going = await Db.EventRsvps.AnyAsync(r => r.EventId == ev.Id && r.UserId == UserId);
-        if (IsStaff)
-        {
-            attendees = await Db.EventRsvps.Where(r => r.EventId == ev.Id)
-                .Join(Db.Users, r => r.UserId, u => u.Id, (r, u) => new Attendee(u.Id, u.DisplayName, r.Attended))
-                .OrderBy(a => a.Name).ToListAsync();
-        }
     }
-
-    private string ConfirmJs(string key) => "return confirm('" + L[key].Replace("'", "\\'") + "')";
 
     private async Task Act()
     {
@@ -154,46 +110,6 @@
             return;
         }
 
-        if (!IsStaff) { await LoadAsync(); return; }
-
-        if (act == "attendance")
-        {
-            var present = Http.Request.Form["present"].ToHashSet();
-            var rows = await Db.EventRsvps.Where(r => r.EventId == ev.Id).ToListAsync();
-            foreach (var r in rows) r.Attended = present.Contains(r.UserId);
-            await Db.SaveChangesAsync();
-            Reload();
-            return;
-        }
-
-        if (act == "delete")
-        {
-            Db.CalendarEvents.Remove(ev);
-            await Db.SaveChangesAsync();
-            Nav.NavigateTo($"/g/{Slug}/calendar", forceLoad: true);
-            return;
-        }
-
-        if (act == "save")
-        {
-            var title = Posted("title")?.Trim() ?? "";
-            if (title.Length == 0) { error = "err.event_title"; await LoadAsync(); return; }
-            if (!DateTime.TryParse((Posted("date") ?? "") + " " + (Posted("time") ?? ""), CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
-            { error = "err.event_when"; await LoadAsync(); return; }
-            var link = Posted("link")?.Trim();
-            if (!string.IsNullOrEmpty(link) && !IsHttpUrl(link)) { error = "err.event_link"; await LoadAsync(); return; }
-
-            ev.Title = title.Length > 150 ? title[..150] : title;
-            ev.StartUtc = ToUtc(local);
-            ev.DurationMinutes = int.TryParse(Posted("duration"), out var d) ? Math.Clamp(d, 5, 600) : ev.DurationMinutes;
-            ev.Recurrence = int.TryParse(Posted("repeat"), out var r) && Enum.IsDefined((EventRecurrence)r) ? (EventRecurrence)r : EventRecurrence.None;
-            ev.MeetingUrl = string.IsNullOrEmpty(link) ? null : link;
-            var desc = Posted("description")?.Trim();
-            ev.Description = string.IsNullOrEmpty(desc) ? null : desc;
-            await Db.SaveChangesAsync();
-            Reload();
-            return;
-        }
         await LoadAsync();
     }
 }

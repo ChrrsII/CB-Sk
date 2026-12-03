@@ -16,7 +16,7 @@ public abstract class CoursePageBase : GroupPageBase
     protected string CourseUrl => $"/g/{Slug}/classroom/{CourseId}";
 
     /// <summary>Loads the course. Returns false when the page must stop (not found, no access, or a staff member on a student-only screen).</summary>
-    protected async Task<bool> LoadCourseAsync(bool requireAccess = true, bool studentOnly = false)
+    protected async Task<bool> LoadCourseAsync(bool requireAccess = true, bool studentOnly = false, bool staffOnly = false)
     {
         if (!await LoadGroupAsync()) { if (Group is null) Nav.NavigateTo("/not-found"); return false; }
 
@@ -27,6 +27,7 @@ public abstract class CoursePageBase : GroupPageBase
 
         if (requireAccess && !HasAccess) { Nav.NavigateTo(CourseUrl); return false; }
         if (studentOnly && IsStaff) { Nav.NavigateTo(CourseUrl); return false; }
+        if (staffOnly && !IsStaff) { Nav.NavigateTo(CourseUrl); return false; }
         return true;
     }
 

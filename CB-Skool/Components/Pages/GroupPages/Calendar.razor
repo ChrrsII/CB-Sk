@@ -79,26 +79,7 @@
             <AntiforgeryToken />
             @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
 
-            <details class="card card-body mb-3" open="@(error is not null)">
-                <summary class="fw-bold">@L["cal.add"]</summary>
-                <div class="row g-2 mt-1">
-                    <div class="col-12"><input name="title" class="form-control" maxlength="150" placeholder="@L["cal.title"]" /></div>
-                    <div class="col-6 col-md-3"><label class="form-label small">@L["cal.date"]</label><input name="date" type="date" class="form-control" dir="ltr" /></div>
-                    <div class="col-6 col-md-3"><label class="form-label small">@L["cal.time"]</label><input name="time" type="time" class="form-control" dir="ltr" /></div>
-                    <div class="col-6 col-md-3"><label class="form-label small">@L["cal.duration"]</label><input name="duration" type="number" min="5" max="600" value="60" class="form-control" dir="ltr" /></div>
-                    <div class="col-6 col-md-3">
-                        <label class="form-label small">@L["cal.repeat"]</label>
-                        <select name="repeat" class="form-select">
-                            <option value="0">@L["cal.repeat.none"]</option>
-                            <option value="1">@L["cal.repeat.weekly"]</option>
-                            <option value="2">@L["cal.repeat.monthly"]</option>
-                        </select>
-                    </div>
-                    <div class="col-12"><input name="link" class="form-control" dir="ltr" maxlength="500" placeholder="@L["cal.link"]" /></div>
-                    <div class="col-12"><textarea name="description" class="form-control" rows="2" maxlength="2000" placeholder="@L["cal.description"]"></textarea></div>
-                    <div class="col-12"><button type="submit" name="do" value="add" class="btn btn-primary">@L["cal.save"]</button></div>
-                </div>
-            </details>
+            <a class="btn btn-primary mb-3" href="@($"/g/{Slug}/calendar/new")">@L["cal.add"]</a>
 
             <details class="card card-body">
                 <summary class="fw-bold">@L["cal.golive"]</summary>
@@ -142,6 +123,20 @@
         var events = await Db.CalendarEvents
             .Where(e => e.GroupId == Group!.Id && e.StartUtc < toUtc && (e.Recurrence != EventRecurrence.None || e.StartUtc >= fromUtc))
             .ToListAsync();
+
+        if (!IsStaff)
+        {
+            // Events for one course are hidden from students who cannot open it.
+            var courseIds = events.Where(e => e.CourseId != null).Select(e => e.CourseId!.Value).Distinct().ToList();
+            var allowed = new HashSet<int>();
+            if (courseIds.Count > 0)
+            {
+                var courses = await Db.Courses.Where(c => courseIds.Contains(c.Id)).ToListAsync();
+                var bought = (await Db.CoursePurchases.Where(p => p.StudentId == UserId).Select(p => p.CourseId).ToListAsync()).ToHashSet();
+                allowed = courses.Where(c => CourseRules.HasAccess(c, false, bought.Contains(c.Id))).Select(c => c.Id).ToHashSet();
+            }
+            events = events.Where(e => e.CourseId is null || allowed.Contains(e.CourseId.Value)).ToList();
+        }
 
         var monthEnd = month.AddMonths(1);
         occurrences = events
@@ -190,29 +185,6 @@
             return;
         }
 
-        if (act == "add")
-        {
-            var title = Posted("title")?.Trim() ?? "";
-            if (title.Length == 0) { error = "err.event_title"; await LoadAsync(); return; }
-            if (!DateTime.TryParse((Posted("date") ?? "") + " " + (Posted("time") ?? ""), CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
-            { error = "err.event_when"; await LoadAsync(); return; }
-            var link = Posted("link")?.Trim();
-            if (!string.IsNullOrEmpty(link) && !IsHttpUrl(link)) { error = "err.event_link"; await LoadAsync(); return; }
-            var duration = int.TryParse(Posted("duration"), out var d) ? Math.Clamp(d, 5, 600) : 60;
-            var repeat = int.TryParse(Posted("repeat"), out var r) && Enum.IsDefined((EventRecurrence)r) ? (EventRecurrence)r : EventRecurrence.None;
-            var desc = Posted("description")?.Trim();
-
-            var e = new CalendarEvent
-            {
-                GroupId = Group!.Id, Title = title.Length > 150 ? title[..150] : title,
-                Description = string.IsNullOrEmpty(desc) ? null : desc, StartUtc = ToUtc(local), DurationMinutes = duration,
-                MeetingUrl = string.IsNullOrEmpty(link) ? null : link, Recurrence = repeat, CreatedById = UserId
-            };
-            Db.CalendarEvents.Add(e);
-            await Db.SaveChangesAsync();
-            Nav.NavigateTo($"/g/{Slug}/calendar/{e.Id}", forceLoad: true);
-            return;
-        }
         await LoadAsync();
     }
 }
