@@ -29,7 +29,7 @@
     {
         <h1 class="h4">@L["return.pending"]</h1>
         <p>@L["return.pending.note"]</p>
-        <a class="btn btn-outline-primary" href="@Http.Request.Path@Http.Request.QueryString">@L["return.refresh"]</a>
+        <a class="btn btn-outline-primary" href="@(Http.Request.Path + Http.Request.QueryString)">@L["return.refresh"]</a>
     }
 </div>
 
