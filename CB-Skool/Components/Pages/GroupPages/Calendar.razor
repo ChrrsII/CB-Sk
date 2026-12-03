@@ -1,0 +1,218 @@
+@page "/g/{Slug}/calendar"
+@attribute [Authorize]
+@inherits GroupPageBase
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["g.tab.calendar"]</PageTitle>
+
+@if (Group is not null)
+{
+    <GroupHeader Group="Group" Active="/calendar" />
+
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <a class="btn btn-sm btn-outline-secondary" href="@Url(month.AddMonths(-1), view)">‹ @L["cal.prev"]</a>
+        <a class="btn btn-sm btn-outline-secondary" href="@Url(todayMonth, view)">@L["cal.today"]</a>
+        <a class="btn btn-sm btn-outline-secondary" href="@Url(month.AddMonths(1), view)">@L["cal.next"] ›</a>
+        <strong class="mx-2">@month.ToString("MMMM yyyy", L.Lang == "ar" ? new CultureInfo("ar-EG") : new CultureInfo("en-US"))</strong>
+        <span class="ms-auto small text-muted">@L["cal.timezone"]: @(TimeZoneId ?? "UTC")</span>
+        <div class="btn-group btn-group-sm">
+            <a class="btn @(view == "month" ? "btn-dark" : "btn-outline-dark")" href="@Url(month, "month")">@L["cal.view.month"]</a>
+            <a class="btn @(view == "list" ? "btn-dark" : "btn-outline-dark")" href="@Url(month, "list")">@L["cal.view.list"]</a>
+        </div>
+    </div>
+
+    @if (view == "month")
+    {
+        <div class="table-responsive">
+            <table class="table table-bordered cal-grid">
+                <thead>
+                    <tr>
+                        @for (var d = 0; d < 7; d++)
+                        {
+                            <th class="text-center small">@DayName(FirstDay(d))</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var week in Weeks())
+                    {
+                        <tr>
+                            @foreach (var day in week)
+                            {
+                                <td class="@(day.Month != month.Month ? "bg-light text-muted" : "") @(day == todayLocal ? "table-primary" : "")" style="height: 5.5rem; width: 14.28%; vertical-align: top">
+                                    <div class="small fw-bold">@day.Day</div>
+                                    @foreach (var o in OccurrencesOn(day))
+                                    {
+                                        <a class="d-block small text-truncate" href="@($"/g/{Slug}/calendar/{o.Event.Id}")">
+                                            @Local(o.StartUtc).ToString("HH:mm") @o.Event.Title
+                                        </a>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        @if (occurrences.Count == 0)
+        {
+            <p class="text-muted">@L["cal.empty"]</p>
+        }
+        <ul class="list-group mb-3">
+            @foreach (var o in occurrences)
+            {
+                <li class="list-group-item">
+                    <a href="@($"/g/{Slug}/calendar/{o.Event.Id}")">@o.Event.Title</a>
+                    <span class="text-muted small ms-2">@Local(o.StartUtc).ToString("yyyy-MM-dd HH:mm")</span>
+                </li>
+            }
+        </ul>
+    }
+
+    @if (IsStaff)
+    {
+        <form method="post" @formname="calendar" @onsubmit="Act">
+            <AntiforgeryToken />
+            @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
+
+            <details class="card card-body mb-3" open="@(error is not null)">
+                <summary class="fw-bold">@L["cal.add"]</summary>
+                <div class="row g-2 mt-1">
+                    <div class="col-12"><input name="title" class="form-control" maxlength="150" placeholder="@L["cal.title"]" /></div>
+                    <div class="col-6 col-md-3"><label class="form-label small">@L["cal.date"]</label><input name="date" type="date" class="form-control" dir="ltr" /></div>
+                    <div class="col-6 col-md-3"><label class="form-label small">@L["cal.time"]</label><input name="time" type="time" class="form-control" dir="ltr" /></div>
+                    <div class="col-6 col-md-3"><label class="form-label small">@L["cal.duration"]</label><input name="duration" type="number" min="5" max="600" value="60" class="form-control" dir="ltr" /></div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small">@L["cal.repeat"]</label>
+                        <select name="repeat" class="form-select">
+                            <option value="0">@L["cal.repeat.none"]</option>
+                            <option value="1">@L["cal.repeat.weekly"]</option>
+                            <option value="2">@L["cal.repeat.monthly"]</option>
+                        </select>
+                    </div>
+                    <div class="col-12"><input name="link" class="form-control" dir="ltr" maxlength="500" placeholder="@L["cal.link"]" /></div>
+                    <div class="col-12"><textarea name="description" class="form-control" rows="2" maxlength="2000" placeholder="@L["cal.description"]"></textarea></div>
+                    <div class="col-12"><button type="submit" name="do" value="add" class="btn btn-primary">@L["cal.save"]</button></div>
+                </div>
+            </details>
+
+            <details class="card card-body">
+                <summary class="fw-bold">@L["cal.golive"]</summary>
+                <div class="d-flex gap-2 mt-2 flex-wrap">
+                    <input name="live_link" class="form-control w-auto flex-grow-1" dir="ltr" maxlength="500" placeholder="@L["cal.link"]" />
+                    <button type="submit" name="do" value="live" class="btn btn-danger">@L["cal.golive.start"]</button>
+                </div>
+                <div class="form-text">@L["cal.golive.help"]</div>
+            </details>
+        </form>
+    }
+}
+
+@code {
+    private sealed record Occurrence(CalendarEvent Event, DateTime StartUtc);
+
+    [SupplyParameterFromQuery(Name = "month")] private string? monthQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "view")] private string? viewQuery { get; set; }
+
+    private DateTime month, todayLocal, todayMonth;
+    private string view = "month";
+    private List<Occurrence> occurrences = [];
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadGroupAsync()) { if (Group is null) Nav.NavigateTo("/not-found"); return; }
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        todayLocal = Local(DateTime.UtcNow).Date;
+        todayMonth = new DateTime(todayLocal.Year, todayLocal.Month, 1);
+        month = DateTime.TryParseExact(monthQuery, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var m) ? m : todayMonth;
+        view = viewQuery == "list" ? "list" : "month";
+
+        // The grid shows whole weeks, so look a week either side of the month.
+        var fromUtc = ToUtc(month.AddDays(-7));
+        var toUtc = ToUtc(month.AddMonths(1).AddDays(7));
+        var events = await Db.CalendarEvents
+            .Where(e => e.GroupId == Group!.Id && e.StartUtc < toUtc && (e.Recurrence != EventRecurrence.None || e.StartUtc >= fromUtc))
+            .ToListAsync();
+
+        var monthEnd = month.AddMonths(1);
+        occurrences = events
+            .SelectMany(e => EventOccurrences.Between(e, fromUtc, toUtc).Select(s => new Occurrence(e, s)))
+            .Where(o => view == "month" || (Local(o.StartUtc) >= month && Local(o.StartUtc) < monthEnd))
+            .OrderBy(o => o.StartUtc).ToList();
+    }
+
+    private IEnumerable<Occurrence> OccurrencesOn(DateTime day) => occurrences.Where(o => Local(o.StartUtc).Date == day);
+
+    // Weeks start on Saturday, as in Egypt.
+    private static DayOfWeek FirstDay(int offset) => (DayOfWeek)(((int)DayOfWeek.Saturday + offset) % 7);
+
+    private string DayName(DayOfWeek d) =>
+        (L.Lang == "ar" ? new CultureInfo("ar-EG") : new CultureInfo("en-US")).DateTimeFormat.GetAbbreviatedDayName(d);
+
+    private IEnumerable<List<DateTime>> Weeks()
+    {
+        var first = month;
+        while (first.DayOfWeek != DayOfWeek.Saturday) first = first.AddDays(-1);
+        var last = month.AddMonths(1).AddDays(-1);
+        for (var start = first; start <= last; start = start.AddDays(7))
+            yield return Enumerable.Range(0, 7).Select(i => start.AddDays(i)).ToList();
+    }
+
+    private string Url(DateTime m, string v) =>
+        $"/g/{Slug}/calendar?month={m:yyyy-MM}" + (v == "list" ? "&view=list" : "");
+
+    private async Task Act()
+    {
+        if (!IsStaff) return;
+        var act = Posted("do");
+
+        if (act == "live")
+        {
+            var link = Posted("live_link")?.Trim();
+            if (!IsHttpUrl(link)) { error = "err.event_link"; await LoadAsync(); return; }
+            var e = new CalendarEvent
+            {
+                GroupId = Group!.Id, Title = L["cal.live_title"], StartUtc = DateTime.UtcNow, DurationMinutes = 60,
+                MeetingUrl = link, CreatedById = UserId
+            };
+            Db.CalendarEvents.Add(e);
+            await Db.SaveChangesAsync();
+            Nav.NavigateTo($"/g/{Slug}/calendar/{e.Id}", forceLoad: true);
+            return;
+        }
+
+        if (act == "add")
+        {
+            var title = Posted("title")?.Trim() ?? "";
+            if (title.Length == 0) { error = "err.event_title"; await LoadAsync(); return; }
+            if (!DateTime.TryParse((Posted("date") ?? "") + " " + (Posted("time") ?? ""), CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+            { error = "err.event_when"; await LoadAsync(); return; }
+            var link = Posted("link")?.Trim();
+            if (!string.IsNullOrEmpty(link) && !IsHttpUrl(link)) { error = "err.event_link"; await LoadAsync(); return; }
+            var duration = int.TryParse(Posted("duration"), out var d) ? Math.Clamp(d, 5, 600) : 60;
+            var repeat = int.TryParse(Posted("repeat"), out var r) && Enum.IsDefined((EventRecurrence)r) ? (EventRecurrence)r : EventRecurrence.None;
+            var desc = Posted("description")?.Trim();
+
+            var e = new CalendarEvent
+            {
+                GroupId = Group!.Id, Title = title.Length > 150 ? title[..150] : title,
+                Description = string.IsNullOrEmpty(desc) ? null : desc, StartUtc = ToUtc(local), DurationMinutes = duration,
+                MeetingUrl = string.IsNullOrEmpty(link) ? null : link, Recurrence = repeat, CreatedById = UserId
+            };
+            Db.CalendarEvents.Add(e);
+            await Db.SaveChangesAsync();
+            Nav.NavigateTo($"/g/{Slug}/calendar/{e.Id}", forceLoad: true);
+            return;
+        }
+        await LoadAsync();
+    }
+}

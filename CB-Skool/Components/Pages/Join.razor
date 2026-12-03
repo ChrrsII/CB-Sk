@@ -154,8 +154,8 @@
 
         if (g.PriceType == GroupPriceType.Free)
         {
-            await JoinSvc.JoinFreeAsync(g, student, answers);
-            Nav.NavigateTo("/groups");
+            var outcome = await JoinSvc.JoinFreeAsync(g, student, answers);
+            Nav.NavigateTo(outcome == JoinOutcome.Joined ? $"/g/{g.Slug}" : $"/g/{g.Slug}/about");
             return;
         }
 

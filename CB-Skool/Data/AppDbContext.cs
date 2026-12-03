@@ -10,6 +10,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<Group> Groups => Set<Group>();
     public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
     public DbSet<JoinQuestion> JoinQuestions => Set<JoinQuestion>();
+    public DbSet<PostCategory> PostCategories => Set<PostCategory>();
+    public DbSet<Post> Posts => Set<Post>();
+    public DbSet<PostLike> PostLikes => Set<PostLike>();
+    public DbSet<PostComment> PostComments => Set<PostComment>();
+    public DbSet<PostReport> PostReports => Set<PostReport>();
+    public DbSet<Course> Courses => Set<Course>();
+    public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
+    public DbSet<EventRsvp> EventRsvps => Set<EventRsvp>();
     public DbSet<NotificationSetting> NotificationSettings => Set<NotificationSetting>();
     public DbSet<GroupChatSetting> GroupChatSettings => Set<GroupChatSetting>();
     public DbSet<UserBlock> UserBlocks => Set<UserBlock>();
@@ -66,6 +74,74 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(x => x.Currency).HasMaxLength(3);
             e.HasIndex(x => x.Slug).IsUnique();
             e.HasOne(x => x.Owner).WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        b.Entity<Group>().Property(x => x.Rules).HasMaxLength(2000);
+        b.Entity<Group>().Property(x => x.CoverUrl).HasMaxLength(500);
+        b.Entity<Group>().Property(x => x.VideoUrl).HasMaxLength(500);
+
+        b.Entity<PostCategory>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(40);
+            e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Post>(e =>
+        {
+            e.Property(x => x.Title).HasMaxLength(200);
+            e.Property(x => x.Body).HasMaxLength(5000);
+            e.Property(x => x.LinkUrl).HasMaxLength(500);
+            e.HasIndex(x => new { x.GroupId, x.CreatedUtc });
+            e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Author).WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        b.Entity<PostLike>(e =>
+        {
+            e.Property(x => x.UserId).HasMaxLength(450);
+            e.HasIndex(x => new { x.PostId, x.UserId }).IsUnique();
+            e.HasOne(x => x.Post).WithMany(p => p.Likes).HasForeignKey(x => x.PostId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<PostComment>(e =>
+        {
+            e.Property(x => x.Body).HasMaxLength(2000);
+            e.HasOne(x => x.Post).WithMany(p => p.Comments).HasForeignKey(x => x.PostId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Author).WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.Parent).WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        b.Entity<PostReport>(e =>
+        {
+            e.Property(x => x.ReporterId).HasMaxLength(450);
+            e.Property(x => x.Reason).HasMaxLength(300);
+            e.HasOne(x => x.Post).WithMany().HasForeignKey(x => x.PostId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Course>(e =>
+        {
+            e.Property(x => x.Title).HasMaxLength(150);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.CoverUrl).HasMaxLength(500);
+            e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<CalendarEvent>(e =>
+        {
+            e.Property(x => x.Title).HasMaxLength(150);
+            e.Property(x => x.Description).HasMaxLength(2000);
+            e.Property(x => x.MeetingUrl).HasMaxLength(500);
+            e.Property(x => x.CreatedById).HasMaxLength(450);
+            e.HasIndex(x => new { x.GroupId, x.StartUtc });
+            e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<EventRsvp>(e =>
+        {
+            e.Property(x => x.UserId).HasMaxLength(450);
+            e.HasIndex(x => new { x.EventId, x.UserId }).IsUnique();
+            e.HasOne(x => x.Event).WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<JoinQuestion>(e =>

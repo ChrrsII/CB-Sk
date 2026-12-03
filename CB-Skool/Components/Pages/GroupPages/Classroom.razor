@@ -1,0 +1,186 @@
+@page "/g/{Slug}/classroom"
+@attribute [Authorize]
+@inherits GroupPageBase
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["g.tab.classroom"]</PageTitle>
+
+@if (Group is not null)
+{
+    <GroupHeader Group="Group" Active="/classroom" />
+
+    <form method="post" @formname="classroom" @onsubmit="Act">
+        <AntiforgeryToken />
+        @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
+
+        @if (IsStaff)
+        {
+            <details class="card card-body mb-3">
+                <summary class="fw-bold">@L["course.new"]</summary>
+                <div class="mt-2">
+                    <input name="title" class="form-control mb-2" maxlength="150" placeholder="@L["course.title"]" />
+                    <textarea name="description" class="form-control mb-2" rows="2" maxlength="500" placeholder="@L["course.description"]"></textarea>
+                    <input name="cover" class="form-control mb-2" dir="ltr" maxlength="500" placeholder="@L["course.cover"]" />
+                    <div class="row g-2 mb-2">
+                        <div class="col-12 col-md-4">
+                            <label class="form-label small" for="access">@L["course.access"]</label>
+                            <select id="access" name="access" class="form-select">
+                                @foreach (var a in Enum.GetValues<CourseAccess>())
+                                {
+                                    <option value="@((int)a)">@L["course.access." + a]</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-4">
+                            <label class="form-label small" for="price">@L["course.price"]</label>
+                            <input id="price" name="price" type="number" min="0" step="0.01" class="form-control" dir="ltr" />
+                        </div>
+                        <div class="col-6 col-md-4">
+                            <label class="form-label small" for="unlock">@L["course.unlock"]</label>
+                            <input id="unlock" name="unlock" type="datetime-local" class="form-control" dir="ltr" />
+                        </div>
+                    </div>
+                    <div class="form-text mb-2">@L["course.access.help"]</div>
+                    <button type="submit" name="do" value="add" class="btn btn-primary">@L["course.create"]</button>
+                </div>
+            </details>
+        }
+
+        @if (courses.Count == 0)
+        {
+            <p class="text-muted">@L["course.empty"]</p>
+        }
+        <div class="row g-3">
+            @foreach (var (c, idx) in courses.Select((x, i) => (x, i)))
+            {
+                var open = HasAccess(c);
+                <div class="col-12 col-md-6 col-lg-4">
+                    <div class="card h-100">
+                        @if (!string.IsNullOrWhiteSpace(c.CoverUrl) && IsHttpUrl(c.CoverUrl))
+                        {
+                            <img src="@c.CoverUrl" class="card-img-top" style="max-height: 160px; object-fit: cover" alt="" />
+                        }
+                        <div class="card-body">
+                            <h2 class="h5">
+                                @if (!open) { <span title="@L["course.locked"]">🔒</span> }
+                                @c.Title
+                            </h2>
+                            @if (!string.IsNullOrWhiteSpace(c.Description)) { <p class="text-muted small">@c.Description</p> }
+
+                            @if (!open)
+                            {
+                                <div class="small text-muted">@LockReason(c)</div>
+                            }
+                            else if (!IsStaff)
+                            {
+                                <div class="progress" role="progressbar" aria-label="@L["course.progress"]" style="height: 8px">
+                                    <div class="progress-bar" style="width: 0%"></div>
+                                </div>
+                                <div class="small text-muted mt-1">0%</div>
+                            }
+                            @if (open)
+                            {
+                                <a class="btn btn-sm btn-outline-primary mt-2" href="@($"/g/{Slug}/classroom/{c.Id}")">@L["course.open"]</a>
+                            }
+                        </div>
+                        @if (IsStaff)
+                        {
+                            <div class="card-footer d-flex gap-1 align-items-center">
+                                <span class="badge text-bg-secondary me-auto">@L["course.access." + c.Access]</span>
+                                <button type="submit" name="do" value="@("up:" + c.Id)" class="btn btn-sm btn-outline-secondary" disabled="@(idx == 0)" aria-label="@L["btn.up"]">↑</button>
+                                <button type="submit" name="do" value="@("down:" + c.Id)" class="btn btn-sm btn-outline-secondary" disabled="@(idx == courses.Count - 1)" aria-label="@L["btn.down"]">↓</button>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </form>
+}
+
+@code {
+    private List<Course> courses = [];
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadGroupAsync()) { if (Group is null) Nav.NavigateTo("/not-found"); return; }
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() =>
+        courses = await Db.Courses.Where(c => c.GroupId == Group!.Id).OrderBy(c => c.SortOrder).ThenBy(c => c.Id).ToListAsync();
+
+    /// <summary>Staff open everything. Buy now stays locked until course purchases exist (payment step).</summary>
+    private bool HasAccess(Course c) => IsStaff || c.Access switch
+    {
+        CourseAccess.Open => true,
+        CourseAccess.TimeUnlock => c.UnlockUtc is not null && c.UnlockUtc <= DateTime.UtcNow,
+        _ => false
+    };
+
+    private string LockReason(Course c) => c.Access switch
+    {
+        CourseAccess.BuyNow => L["course.lock.buy"] + " · " + Money.Format(c.PriceMinor, Group!.Currency),
+        CourseAccess.TimeUnlock => c.UnlockUtc is null ? L["course.lock.time"] : L["course.lock.time_at"] + " " + Local(c.UnlockUtc.Value).ToString("yyyy-MM-dd HH:mm"),
+        _ => L["course.lock.private"]
+    };
+
+    private async Task Act()
+    {
+        if (!IsStaff) return;
+        var act = Posted("do") ?? "";
+        var i = act.IndexOf(':');
+        var (verb, arg) = i >= 0 ? (act[..i], act[(i + 1)..]) : (act, "");
+
+        if (verb == "add")
+        {
+            var title = Posted("title")?.Trim() ?? "";
+            if (title.Length == 0) { error = "err.course_title"; await LoadAsync(); return; }
+            var cover = Posted("cover")?.Trim();
+            if (!string.IsNullOrEmpty(cover) && !IsHttpUrl(cover)) { error = "err.post_link"; await LoadAsync(); return; }
+            var access = int.TryParse(Posted("access"), out var a) && Enum.IsDefined((CourseAccess)a) ? (CourseAccess)a : CourseAccess.Open;
+
+            long price = 0;
+            if (decimal.TryParse(Posted("price"), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var p) && p > 0)
+                price = (long)Math.Round(p * 100m);
+            if (access == CourseAccess.BuyNow && price <= 0) { error = "err.course_price"; await LoadAsync(); return; }
+
+            DateTime? unlockUtc = null;
+            if (DateTime.TryParse(Posted("unlock"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var local))
+                unlockUtc = ToUtc(local);
+            if (access == CourseAccess.TimeUnlock && unlockUtc is null) { error = "err.course_unlock"; await LoadAsync(); return; }
+
+            var next = (await Db.Courses.Where(c => c.GroupId == Group!.Id).MaxAsync(c => (int?)c.SortOrder) ?? 0) + 1;
+            var desc = Posted("description")?.Trim();
+            Db.Courses.Add(new Course
+            {
+                GroupId = Group!.Id, Title = title.Length > 150 ? title[..150] : title,
+                Description = string.IsNullOrEmpty(desc) ? null : (desc.Length > 500 ? desc[..500] : desc),
+                CoverUrl = string.IsNullOrEmpty(cover) ? null : cover, Access = access,
+                PriceMinor = access == CourseAccess.BuyNow ? price : 0, UnlockUtc = access == CourseAccess.TimeUnlock ? unlockUtc : null,
+                SortOrder = next
+            });
+            await Db.SaveChangesAsync();
+            Reload();
+            return;
+        }
+
+        if ((verb == "up" || verb == "down") && int.TryParse(arg, out var id))
+        {
+            await LoadAsync();
+            var at = courses.FindIndex(c => c.Id == id);
+            var to = verb == "up" ? at - 1 : at + 1;
+            if (at >= 0 && to >= 0 && to < courses.Count)
+            {
+                // Renumber the whole list so ties never leave the order ambiguous.
+                (courses[at], courses[to]) = (courses[to], courses[at]);
+                for (var n = 0; n < courses.Count; n++) courses[n].SortOrder = n + 1;
+                await Db.SaveChangesAsync();
+            }
+            Reload();
+            return;
+        }
+        await LoadAsync();
+    }
+}

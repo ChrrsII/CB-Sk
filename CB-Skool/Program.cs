@@ -74,6 +74,7 @@ builder.Services.AddSingleton<LiveEvents>();
 builder.Services.AddScoped<NotificationService>();
 builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<JoinService>();
+builder.Services.AddScoped<GroupService>();
 builder.Services.AddScoped<PaymentService>();
 builder.Services.AddSingleton<PaymentProviderRegistry>();
 // Real providers (Instapay, Fawry, wallets, cards) are registered here as IPaymentProvider when they are built.

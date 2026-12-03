@@ -1,0 +1,70 @@
+@page "/g/{Slug}/map"
+@attribute [Authorize]
+@inherits GroupPageBase
+@using System.Text.Json
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["g.tab.map"]</PageTitle>
+
+@if (Group is not null)
+{
+    <GroupHeader Group="Group" Active="/map" />
+
+    @if (rows.Count == 0)
+    {
+        <p class="text-muted">@L["map.empty"]</p>
+    }
+    else
+    {
+        <div class="row g-3">
+            <div class="col-12 col-lg-8">
+                <div id="cbmap" data-points="@pointsJson" style="height: 420px" class="border rounded"></div>
+            </div>
+            <div class="col-12 col-lg-4">
+                <ul class="list-group">
+                    @foreach (var g in rows.GroupBy(r => r.City).OrderByDescending(x => x.Count()))
+                    {
+                        <li class="list-group-item">
+                            <div class="d-flex justify-content-between">
+                                <strong>@g.Key</strong>
+                                <span class="badge text-bg-secondary">@g.Count()</span>
+                            </div>
+                            <div class="small">
+                                @foreach (var m in g)
+                                {
+                                    <a class="me-2 text-reset" href="@($"/u/{m.UserId}")">@m.Name</a>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            </div>
+        </div>
+        <p class="small text-muted mt-2">@L["map.note"]</p>
+    }
+}
+
+@code {
+    private sealed record Row(string UserId, string Name, string City);
+
+    private List<Row> rows = [];
+    private string pointsJson = "[]";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadGroupAsync()) { if (Group is null) Nav.NavigateTo("/not-found"); return; }
+
+        rows = await Db.GroupMembers
+            .Where(m => m.GroupId == Group!.Id && m.Status == GroupMemberStatus.Active && m.User!.ShareCity && m.User.City != null)
+            .Select(m => new Row(m.UserId, m.User!.DisplayName, m.User.City!))
+            .ToListAsync();
+
+        // One pin per known place, labelled with how many members share it.
+        var pins = rows
+            .Select(r => (r.City, Pos: EgyptCities.Find(r.City)))
+            .Where(x => x.Pos is not null)
+            .GroupBy(x => x.Pos!.Value)
+            .Select(g => new { lat = g.Key.Lat, lng = g.Key.Lng, label = g.First().City + " (" + g.Count() + ")" });
+        pointsJson = JsonSerializer.Serialize(pins);
+    }
+}

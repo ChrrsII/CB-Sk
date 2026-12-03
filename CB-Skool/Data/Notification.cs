@@ -32,6 +32,7 @@ public static class NotificationTypes
     public const string JoinRequest = "JoinRequest";
     public const string WorkSubmitted = "WorkSubmitted";
     public const string NewMember = "NewMember";
+    public const string NewComment = "NewComment";
 
     /// <summary>The switches a student sees in A4.</summary>
     public static readonly string[] ForStudent =

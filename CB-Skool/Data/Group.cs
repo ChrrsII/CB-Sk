@@ -46,6 +46,11 @@ public class Group
     public BillingPeriod BillingPeriod { get; set; } = BillingPeriod.Monthly;
     public string Currency { get; set; } = "EGP";
 
+    /// <summary>Shown on the About page (G8). Cover and video are links until file storage exists.</summary>
+    public string? Rules { get; set; }
+    public string? CoverUrl { get; set; }
+    public string? VideoUrl { get; set; }
+
     public List<GroupMember> Members { get; set; } = [];
     public List<JoinQuestion> JoinQuestions { get; set; } = [];
 }

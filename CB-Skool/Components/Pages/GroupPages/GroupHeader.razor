@@ -1,0 +1,20 @@
+<div class="mb-3">
+    <h1 class="h3 mb-2">@Group.Name</h1>
+    <ul class="nav nav-tabs">
+        @Tab("", "g.tab.community")
+        @Tab("/classroom", "g.tab.classroom")
+        @Tab("/calendar", "g.tab.calendar")
+        @Tab("/members", "g.tab.members")
+        @Tab("/map", "g.tab.map")
+        @Tab("/about", "g.tab.about")
+    </ul>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Group Group { get; set; } = default!;
+    [Parameter, EditorRequired] public string Active { get; set; } = "";
+
+    private RenderFragment Tab(string path, string key) => @<li class="nav-item">
+        <a class="nav-link @(Active == path ? "active" : "")" href="@($"/g/{Group.Slug}{path}")">@L[key]</a>
+    </li>;
+}

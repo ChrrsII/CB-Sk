@@ -1,0 +1,156 @@
+@page "/g/{Slug}/members"
+@attribute [Authorize]
+@inherits GroupPageBase
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["g.tab.members"]</PageTitle>
+
+@if (Group is not null)
+{
+    <GroupHeader Group="Group" Active="/members" />
+
+    <form method="get" class="d-flex gap-2 mb-2">
+        <input type="hidden" name="role" value="@role" />
+        <input name="q" value="@q" class="form-control" placeholder="@L["members.search"]" />
+        <button type="submit" class="btn btn-outline-primary">@L["btn.search"]</button>
+    </form>
+
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        @foreach (var f in Filters())
+        {
+            <a class="btn btn-sm @(role == f ? "btn-dark" : "btn-outline-dark")" href="@Url(f)">@L["members.filter." + f]</a>
+        }
+    </div>
+
+    <form method="post" @formname="members" @onsubmit="Act">
+        <AntiforgeryToken />
+        @if (cards.Count == 0)
+        {
+            <p class="text-muted">@L["members.empty"]</p>
+        }
+        <div class="row g-3">
+            @foreach (var m in cards)
+            {
+                <div class="col-12 col-md-6 col-lg-4">
+                    <div class="card h-100">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                <a class="h6 mb-1 text-reset" href="@($"/u/{m.UserId}")">@m.Name</a>
+                                <span class="badge text-bg-@(m.Role == GroupRole.Student ? "secondary" : "primary")">@L.GroupRoleName(m.Role)</span>
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(m.Bio)) { <p class="small text-muted mb-1">@m.Bio</p> }
+                            @if (m.Status == GroupMemberStatus.Banned) { <span class="badge text-bg-danger">@L["members.banned"]</span> }
+                            @if (Me is not null && m.UserId != UserId && m.Status == GroupMemberStatus.Active)
+                            {
+                                <a class="btn btn-sm btn-outline-secondary mt-1" href="@($"/chat?with={m.UserId}")">@L["chat.message"]</a>
+                            }
+                        </div>
+                        @if (IsStaff && Me is not null && m.UserId != UserId)
+                        {
+                            <div class="card-footer d-flex flex-wrap gap-1">
+                                @if (m.Status == GroupMemberStatus.Banned)
+                                {
+                                    <button type="submit" name="do" value="@("unban:" + m.UserId)" class="btn btn-sm btn-outline-success">@L["member.unban"]</button>
+                                }
+                                else
+                                {
+                                    @if (IsTeacher && m.Role == GroupRole.Student)
+                                    {
+                                        <button type="submit" name="do" value="@("assist:" + m.UserId)" class="btn btn-sm btn-outline-primary">@L["member.make_assistant"]</button>
+                                    }
+                                    @if (IsTeacher && m.Role == GroupRole.Assistant)
+                                    {
+                                        <button type="submit" name="do" value="@("unassist:" + m.UserId)" class="btn btn-sm btn-outline-primary">@L["member.remove_assistant"]</button>
+                                    }
+                                    @if (GroupService.CanManage(Me.Role, UserId, m.Role, m.UserId))
+                                    {
+                                        <button type="submit" name="do" value="@("remove:" + m.UserId)" class="btn btn-sm btn-outline-danger" onclick="@ConfirmJs("member.confirm_remove")">@L["member.remove"]</button>
+                                        <button type="submit" name="do" value="@("ban:" + m.UserId)" class="btn btn-sm btn-outline-danger" onclick="@ConfirmJs("member.confirm_ban")">@L["member.ban"]</button>
+                                    }
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+        @if (hasMore)
+        {
+            <a class="btn btn-outline-secondary w-100 mt-3" href="@Url(role, take + 30)">@L["post.more"]</a>
+        }
+    </form>
+}
+
+@code {
+    private sealed record MemberCard(string UserId, string Name, string? Bio, GroupRole Role, GroupMemberStatus Status);
+
+    [SupplyParameterFromQuery(Name = "q")] private string? q { get; set; }
+    [SupplyParameterFromQuery(Name = "role")] private string? roleQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "take")] private int? takeQuery { get; set; }
+
+    private string role = "all";
+    private int take = 30;
+    private bool hasMore;
+    private List<MemberCard> cards = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadGroupAsync()) { if (Group is null) Nav.NavigateTo("/not-found"); return; }
+        await LoadAsync();
+    }
+
+    private IEnumerable<string> Filters() =>
+        IsStaff ? ["all", "teacher", "assistant", "student", "banned"] : ["all", "teacher", "assistant", "student"];
+
+    private string Url(string r, int? takeValue = null) =>
+        $"/g/{Slug}/members?role={r}" + (string.IsNullOrWhiteSpace(q) ? "" : "&q=" + Uri.EscapeDataString(q)) + (takeValue is null ? "" : "&take=" + takeValue);
+
+    private async Task LoadAsync()
+    {
+        role = Filters().Contains(roleQuery ?? "") ? roleQuery! : "all";
+        take = Math.Clamp(takeQuery ?? 30, 30, 300);
+
+        var status = role == "banned" ? GroupMemberStatus.Banned : GroupMemberStatus.Active;
+        var query = Db.GroupMembers.Where(m => m.GroupId == Group!.Id && m.Status == status);
+        if (role == "teacher") query = query.Where(m => m.Role == GroupRole.Teacher);
+        if (role == "assistant") query = query.Where(m => m.Role == GroupRole.Assistant);
+        if (role == "student") query = query.Where(m => m.Role == GroupRole.Student);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            query = query.Where(m => m.User!.DisplayName.Contains(term));
+        }
+
+        var rows = await query.OrderBy(m => m.Role).ThenBy(m => m.User!.DisplayName)
+            .Select(m => new MemberCard(m.UserId, m.User!.DisplayName, m.User.Bio, m.Role, m.Status))
+            .Take(take + 1).ToListAsync();
+        hasMore = rows.Count > take;
+        cards = rows.Take(take).ToList();
+    }
+
+    private string ConfirmJs(string key) => "return confirm('" + L[key].Replace("'", "\\'") + "')";
+
+    private async Task Act()
+    {
+        if (!IsStaff) return;
+        var act = Posted("do") ?? "";
+        var i = act.IndexOf(':');
+        if (i > 0)
+        {
+            var verb = act[..i];
+            var target = act[(i + 1)..];
+            var gid = Group!.Id;
+            var ok = verb switch
+            {
+                "assist" => await Groups.SetAssistantAsync(gid, UserId, target, true),
+                "unassist" => await Groups.SetAssistantAsync(gid, UserId, target, false),
+                "remove" => await Groups.RemoveAsync(gid, UserId, target),
+                "ban" => await Groups.BanAsync(gid, UserId, target),
+                "unban" => await Groups.UnbanAsync(gid, UserId, target),
+                _ => false
+            };
+            if (ok) { Reload(); return; }
+        }
+        await LoadAsync();
+    }
+}
