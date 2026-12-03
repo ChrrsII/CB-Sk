@@ -37,6 +37,10 @@
                 <div class="mb-3">
                     <label class="form-label" for="city">@L["f.city"]</label>
                     <InputText id="city" @bind-Value="Profile.City" class="form-control" maxlength="100" />
+                    <div class="form-check mt-2">
+                        <InputCheckbox id="sharecity" @bind-Value="Profile.ShareCity" class="form-check-input" />
+                        <label class="form-check-label" for="sharecity">@L["f.sharecity"]</label>
+                    </div>
                 </div>
                 <div class="mb-3">
                     <label class="form-label" for="email">@L["f.email"]</label>
@@ -173,7 +177,7 @@
 
         Profile ??= new ProfileInput
         {
-            Name = user.DisplayName, Bio = user.Bio, City = user.City, Email = user.Email,
+            Name = user.DisplayName, Bio = user.Bio, City = user.City, ShareCity = user.ShareCity, Email = user.Email,
             Phone = user.PhoneNumber, Language = user.Language, TimeZone = user.TimeZone
         };
         Password ??= new PasswordInput();
@@ -214,6 +218,7 @@
         user.DisplayName = name;
         user.Bio = string.IsNullOrWhiteSpace(p.Bio) ? null : p.Bio.Trim();
         user.City = string.IsNullOrWhiteSpace(p.City) ? null : p.City.Trim();
+        user.ShareCity = p.ShareCity && user.City is not null;
         user.PhoneNumber = phone;
         user.Language = language;
         user.TimeZone = timeZone;
@@ -288,6 +293,7 @@
         public string? Name { get; set; }
         public string? Bio { get; set; }
         public string? City { get; set; }
+        public bool ShareCity { get; set; }
         public string? Email { get; set; }
         public string? Phone { get; set; }
         public string? Language { get; set; }

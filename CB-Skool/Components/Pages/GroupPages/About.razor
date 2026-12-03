@@ -1,0 +1,127 @@
+@page "/g/{Slug}/about"
+@attribute [AllowAnonymous]
+@inherits GroupPageBase
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@(Group?.Name ?? L["brand"])</PageTitle>
+
+@if (Group is not null)
+{
+    @if (Me?.Status == GroupMemberStatus.Active)
+    {
+        <GroupHeader Group="Group" Active="/about" />
+    }
+    else
+    {
+        <h1 class="h3 mb-3">@Group.Name</h1>
+    }
+
+    <div class="row g-4">
+        <div class="col-12 col-lg-8">
+            @if (!string.IsNullOrWhiteSpace(Group.CoverUrl) && IsHttpUrl(Group.CoverUrl))
+            {
+                <img src="@Group.CoverUrl" class="img-fluid rounded mb-3" alt="@Group.Name" />
+            }
+            @if (EmbedUrl is not null)
+            {
+                <div class="ratio ratio-16x9 mb-3">
+                    <iframe src="@EmbedUrl" title="@Group.Name" allowfullscreen loading="lazy" referrerpolicy="no-referrer"></iframe>
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(Group.VideoUrl) && IsHttpUrl(Group.VideoUrl))
+            {
+                <p><a href="@Group.VideoUrl" target="_blank" rel="noopener noreferrer">▶ @L["about.video"]</a></p>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(Group.Description))
+            {
+                <p style="white-space: pre-wrap">@Group.Description</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(Group.Rules))
+            {
+                <h2 class="h5">@L["about.rules"]</h2>
+                <p style="white-space: pre-wrap">@Group.Rules</p>
+            }
+        </div>
+
+        <div class="col-12 col-lg-4">
+            <div class="card">
+                <div class="card-body">
+                    <div class="mb-2">👥 @L.Format("groups.members", memberCount)</div>
+                    <div class="fs-4 fw-bold mb-3">
+                        @if (Group.PriceType == GroupPriceType.Free)
+                        {
+                            @L["about.free"]
+                        }
+                        else
+                        {
+                            @Money.Format(Group.PriceMinor, Group.Currency)
+                            @if (Group.PriceType == GroupPriceType.Subscription)
+                            {
+                                <span class="fs-6 fw-normal text-muted">@(Group.BillingPeriod == BillingPeriod.Annual ? L["join.per_year"] : L["join.per_month"])</span>
+                            }
+                        }
+                    </div>
+
+                    @if (Me?.Status == GroupMemberStatus.Active)
+                    {
+                        <a class="btn btn-primary w-100" href="@($"/g/{Slug}")">@L["about.open"]</a>
+                    }
+                    else if (Me?.Status == GroupMemberStatus.Pending)
+                    {
+                        <div class="alert alert-info mb-0">@L["join.pending"]</div>
+                    }
+                    else if (Me?.Status == GroupMemberStatus.Banned)
+                    {
+                        <div class="alert alert-danger mb-0">@L["join.banned"]</div>
+                    }
+                    else if (UserId == "")
+                    {
+                        <a class="btn btn-primary w-100" href="@LoginUrl">@(Group.PriceType == GroupPriceType.Free ? L["join.btn.join"] : L["about.pay"])</a>
+                        <div class="small text-muted mt-2">@L["about.login_note"]</div>
+                    }
+                    else if (Http.User.FindFirst("account_type")?.Value == nameof(AccountType.Student))
+                    {
+                        <a class="btn btn-primary w-100" href="@($"/g/{Slug}/join")">@(Group.PriceType == GroupPriceType.Free ? L["join.btn.join"] : L["about.pay"])</a>
+                    }
+                    else
+                    {
+                        <div class="small text-muted">@L["about.students_only"]</div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private int memberCount;
+
+    private string LoginUrl => $"/login?returnUrl={Uri.EscapeDataString($"/g/{Slug}/join")}";
+
+    /// <summary>YouTube and Vimeo links become an embedded player. Any other video link is shown as a plain link.</summary>
+    private string? EmbedUrl
+    {
+        get
+        {
+            if (Group is null || !IsHttpUrl(Group.VideoUrl)) return null;
+            var u = new Uri(Group.VideoUrl!);
+            var host = u.Host.ToLowerInvariant();
+            if (host is "youtu.be") return "https://www.youtube-nocookie.com/embed/" + u.AbsolutePath.Trim('/');
+            if (host is "youtube.com" or "www.youtube.com")
+            {
+                var v = System.Web.HttpUtility.ParseQueryString(u.Query)["v"];
+                return string.IsNullOrEmpty(v) ? null : "https://www.youtube-nocookie.com/embed/" + Uri.EscapeDataString(v);
+            }
+            if (host is "vimeo.com" or "www.vimeo.com" && long.TryParse(u.AbsolutePath.Trim('/'), out var id))
+                return "https://player.vimeo.com/video/" + id;
+            return null;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadGroupAsync(requireMember: false)) { Nav.NavigateTo("/not-found"); return; }
+        memberCount = await Db.GroupMembers.CountAsync(m => m.GroupId == Group!.Id && m.Status == GroupMemberStatus.Active);
+    }
+}

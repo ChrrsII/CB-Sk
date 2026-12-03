@@ -17,7 +17,7 @@
     {
         <h1 class="h4 text-success">@L["return.paid"]</h1>
         <p>@L.Format("return.paid.note", payment.Group!.Name)</p>
-        <a class="btn btn-primary" href="/groups">@L["join.back"]</a>
+        <a class="btn btn-primary" href="@($"/g/{Slug}")">@L["about.open"]</a>
     }
     else if (payment.Status == PaymentStatus.Failed)
     {

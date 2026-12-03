@@ -1,0 +1,244 @@
+@page "/g/{Slug}"
+@attribute [Authorize]
+@inherits GroupPageBase
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@(Group?.Name ?? L["brand"])</PageTitle>
+
+@if (Group is not null)
+{
+    <GroupHeader Group="Group" Active="" />
+
+    <form method="post" @formname="community" @onsubmit="Act">
+        <AntiforgeryToken />
+
+        @if (error is not null)
+        {
+            <div class="alert alert-danger">@L[error]</div>
+        }
+
+        <div class="card mb-3">
+            <div class="card-body">
+                <h2 class="h6">@L["post.new"]</h2>
+                <input name="title" class="form-control mb-2" maxlength="200" placeholder="@L["post.title"]" />
+                <textarea name="body" class="form-control mb-2" rows="3" maxlength="5000" placeholder="@L["post.body"]"></textarea>
+                <input name="link" class="form-control mb-2" dir="ltr" maxlength="500" placeholder="@L["post.link"]" />
+                <div class="d-flex gap-2 flex-wrap">
+                    <select name="category" class="form-select w-auto">
+                        <option value="">@L["post.nocategory"]</option>
+                        @foreach (var c in categories.Where(c => IsStaff || !c.StaffOnly))
+                        {
+                            <option value="@c.Id">@c.Name</option>
+                        }
+                    </select>
+                    <button type="submit" name="do" value="post" class="btn btn-primary">@L["post.publish"]</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 mb-2">
+            <a class="btn btn-sm @(catId is null ? "btn-dark" : "btn-outline-dark")" href="@Url(null, sort)">@L["post.all"]</a>
+            @foreach (var c in categories)
+            {
+                <a class="btn btn-sm @(catId == c.Id ? "btn-dark" : "btn-outline-dark")" href="@Url(c.Id, sort)">
+                    @(c.Name + (c.StaffOnly ? " 🔒" : ""))
+                </a>
+            }
+        </div>
+        <div class="mb-3 small">
+            @foreach (var s in new[] { "default", "new", "top_week", "top_month" })
+            {
+                <a class="me-3 @(sort == s ? "fw-bold" : "")" href="@Url(catId, s)">@L["sort." + s]</a>
+            }
+        </div>
+
+        @if (cards.Count == 0)
+        {
+            <p class="text-muted">@L["post.empty"]</p>
+        }
+        @foreach (var p in cards)
+        {
+            <div class="card mb-2">
+                <div class="card-body">
+                    <div class="small text-muted mb-1">
+                        @if (p.IsPinned) { <span class="badge text-bg-warning me-1">@L["post.pinned"]</span> }
+                        <a href="/u/@p.AuthorId" class="text-reset">@p.AuthorName</a> · @Local(p.CreatedUtc).ToString("yyyy-MM-dd HH:mm")
+                        @if (p.CategoryName is not null) { <span class="badge text-bg-light ms-1">@p.CategoryName</span> }
+                    </div>
+                    <h2 class="h5 mb-1"><a class="text-reset" href="@($"/g/{Slug}/post/{p.Id}")">@p.Title</a></h2>
+                    <p class="mb-2 text-muted">@p.Preview</p>
+                    <div class="small">
+                        <button type="submit" name="do" value="@("like:" + p.Id)" class="btn btn-sm @(p.LikedByMe ? "btn-primary" : "btn-outline-primary")">♥ @p.Likes</button>
+                        <a class="btn btn-sm btn-outline-secondary" href="@($"/g/{Slug}/post/{p.Id}")">💬 @p.Comments</a>
+                    </div>
+                </div>
+            </div>
+        }
+        @if (hasMore)
+        {
+            <a class="btn btn-outline-secondary w-100" href="@Url(catId, sort, take + 20)">@L["post.more"]</a>
+        }
+
+        @if (IsStaff)
+        {
+            <details class="card card-body mt-4">
+                <summary class="fw-bold">@L["cat.manage"]</summary>
+                <ul class="list-unstyled my-2">
+                    @foreach (var c in categories)
+                    {
+                        <li class="d-flex justify-content-between align-items-center">
+                            <span>@(c.Name + (c.StaffOnly ? " 🔒" : ""))</span>
+                            <button type="submit" name="do" value="@("delcat:" + c.Id)" class="btn btn-sm btn-outline-danger">@L["act.delete"]</button>
+                        </li>
+                    }
+                </ul>
+                @if (categories.Count < 10)
+                {
+                    <div class="d-flex gap-2 flex-wrap">
+                        <input name="catname" class="form-control w-auto" maxlength="40" placeholder="@L["cat.name"]" />
+                        <label class="form-check-label align-self-center"><input type="checkbox" name="catstaff" value="1" class="form-check-input" /> @L["cat.staffonly"]</label>
+                        <button type="submit" name="do" value="addcat" class="btn btn-secondary">@L["cat.add"]</button>
+                    </div>
+                }
+                else
+                {
+                    <div class="small text-muted">@L["cat.max"]</div>
+                }
+            </details>
+        }
+    </form>
+}
+
+@code {
+    private sealed record Card(int Id, string Title, string Preview, string AuthorId, string AuthorName, string? CategoryName,
+        DateTime CreatedUtc, bool IsPinned, int Likes, int Comments, bool LikedByMe);
+
+    [SupplyParameterFromQuery(Name = "cat")] private int? catId { get; set; }
+    [SupplyParameterFromQuery(Name = "sort")] private string? sortQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "take")] private int? takeQuery { get; set; }
+
+    private List<PostCategory> categories = [];
+    private List<Card> cards = [];
+    private string sort = "default";
+    private int take = 20;
+    private bool hasMore;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadGroupAsync()) { if (Group is null) Nav.NavigateTo("/not-found"); return; }
+        await LoadFeedAsync();
+    }
+
+    private async Task LoadFeedAsync()
+    {
+        sort = sortQuery is "new" or "top_week" or "top_month" ? sortQuery : "default";
+        take = Math.Clamp(takeQuery ?? 20, 20, 200);
+        categories = await Db.PostCategories.Where(c => c.GroupId == Group!.Id).OrderBy(c => c.SortOrder).ThenBy(c => c.Id).ToListAsync();
+
+        var q = Db.Posts.Where(p => p.GroupId == Group!.Id);
+        if (catId is not null) q = q.Where(p => p.CategoryId == catId);
+        if (sort == "top_week") { var d = DateTime.UtcNow.AddDays(-7); q = q.Where(p => p.CreatedUtc >= d); }
+        if (sort == "top_month") { var d = DateTime.UtcNow.AddDays(-30); q = q.Where(p => p.CreatedUtc >= d); }
+
+        var shaped = q.Select(p => new
+        {
+            p.Id, p.Title, p.Body, p.AuthorId, AuthorName = p.Author!.DisplayName,
+            CategoryName = p.Category != null ? p.Category.Name : null,
+            p.CreatedUtc, p.IsPinned,
+            Likes = p.Likes.Count, Comments = p.Comments.Count,
+            LikedByMe = p.Likes.Any(l => l.UserId == UserId),
+            Activity = p.Comments.Max(c => (DateTime?)c.CreatedUtc) ?? p.CreatedUtc
+        });
+
+        var ordered = sort switch
+        {
+            "new" => shaped.OrderByDescending(x => x.IsPinned).ThenByDescending(x => x.CreatedUtc),
+            "top_week" or "top_month" => shaped.OrderByDescending(x => x.IsPinned).ThenByDescending(x => x.Likes).ThenByDescending(x => x.CreatedUtc),
+            _ => shaped.OrderByDescending(x => x.IsPinned).ThenByDescending(x => x.Activity)
+        };
+
+        var rows = await ordered.Take(take + 1).ToListAsync();
+        hasMore = rows.Count > take;
+        cards = rows.Take(take).Select(x => new Card(x.Id, x.Title, Preview(x.Body), x.AuthorId, x.AuthorName,
+            x.CategoryName, x.CreatedUtc, x.IsPinned, x.Likes, x.Comments, x.LikedByMe)).ToList();
+    }
+
+    private static string Preview(string body) => body.Length <= 200 ? body : body[..200] + "…";
+
+    private string Url(int? cat, string s, int? takeValue = null)
+    {
+        var parts = new List<string>();
+        if (cat is not null) parts.Add("cat=" + cat);
+        if (s != "default") parts.Add("sort=" + s);
+        if (takeValue is not null) parts.Add("take=" + takeValue);
+        return $"/g/{Slug}" + (parts.Count > 0 ? "?" + string.Join("&", parts) : "");
+    }
+
+    private async Task Act()
+    {
+        var act = Posted("do") ?? "";
+        var (verb, arg) = act.Contains(':') ? (act[..act.IndexOf(':')], act[(act.IndexOf(':') + 1)..]) : (act, "");
+
+        switch (verb)
+        {
+            case "post":
+            {
+                var title = Posted("title")?.Trim() ?? "";
+                var body = Posted("body")?.Trim() ?? "";
+                var link = Posted("link")?.Trim();
+                if (title.Length == 0) { error = "err.post_title"; break; }
+                if (!string.IsNullOrEmpty(link) && !IsHttpUrl(link)) { error = "err.post_link"; break; }
+                int? cat = int.TryParse(Posted("category"), out var c) ? c : null;
+                if (cat is not null)
+                {
+                    var category = await Db.PostCategories.FirstOrDefaultAsync(x => x.Id == cat && x.GroupId == Group!.Id);
+                    if (category is null || (category.StaffOnly && !IsStaff)) { error = "err.post_category"; break; }
+                }
+                Db.Posts.Add(new Post
+                {
+                    GroupId = Group!.Id, AuthorId = UserId, CategoryId = cat, Title = Cut(title, 200), Body = Cut(body, 5000),
+                    LinkUrl = string.IsNullOrEmpty(link) ? null : link
+                });
+                await Db.SaveChangesAsync();
+                Reload();
+                return;
+            }
+            case "like" when int.TryParse(arg, out var postId):
+            {
+                if (!await Db.Posts.AnyAsync(p => p.Id == postId && p.GroupId == Group!.Id)) break;
+                var like = await Db.PostLikes.FirstOrDefaultAsync(l => l.PostId == postId && l.UserId == UserId);
+                if (like is null) Db.PostLikes.Add(new PostLike { PostId = postId, UserId = UserId });
+                else Db.PostLikes.Remove(like);
+                await Db.SaveChangesAsync();
+                Reload();
+                return;
+            }
+            case "addcat" when IsStaff:
+            {
+                var name = Posted("catname")?.Trim() ?? "";
+                if (name.Length == 0) break;
+                if (await Db.PostCategories.CountAsync(c => c.GroupId == Group!.Id) >= 10) { error = "cat.max"; break; }
+                var next = (await Db.PostCategories.Where(c => c.GroupId == Group!.Id).MaxAsync(c => (int?)c.SortOrder) ?? 0) + 1;
+                Db.PostCategories.Add(new PostCategory { GroupId = Group!.Id, Name = Cut(name, 40), StaffOnly = Posted("catstaff") == "1", SortOrder = next });
+                await Db.SaveChangesAsync();
+                Reload();
+                return;
+            }
+            case "delcat" when IsStaff && int.TryParse(arg, out var catToDelete):
+            {
+                var cat = await Db.PostCategories.FirstOrDefaultAsync(c => c.Id == catToDelete && c.GroupId == Group!.Id);
+                if (cat is null) break;
+                var posts = await Db.Posts.Where(p => p.CategoryId == cat.Id).ToListAsync();
+                foreach (var p in posts) p.CategoryId = null;
+                Db.PostCategories.Remove(cat);
+                await Db.SaveChangesAsync();
+                Reload();
+                return;
+            }
+        }
+        await LoadFeedAsync();
+    }
+
+    private static string Cut(string s, int max) => s.Length > max ? s[..max] : s;
+}

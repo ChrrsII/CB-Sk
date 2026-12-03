@@ -23,6 +23,9 @@ public class AppUser : IdentityUser
     public string? Bio { get; set; }
     public string? City { get; set; }
 
+    /// <summary>When true, the city shows on the group Map (G7).</summary>
+    public bool ShareCity { get; set; }
+
     /// <summary>Play a sound when a chat message arrives while the chat page is open.</summary>
     public bool ChatSoundAlert { get; set; } = true;
 

@@ -1,0 +1,259 @@
+@page "/g/{Slug}/post/{PostId:int}"
+@attribute [Authorize]
+@inherits GroupPageBase
+@inject NotificationService Notifications
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@(post?.Title ?? L["brand"])</PageTitle>
+
+@if (Group is not null && post is not null)
+{
+    <GroupHeader Group="Group" Active="" />
+    <p><a href="@($"/g/{Slug}")">← @L["post.back"]</a></p>
+
+    <form method="post" @formname="post-view" @onsubmit="Act">
+        <AntiforgeryToken />
+        @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
+        @if (notice is not null) { <div class="alert alert-success">@L[notice]</div> }
+
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="small text-muted mb-1">
+                    @if (post.IsPinned) { <span class="badge text-bg-warning me-1">@L["post.pinned"]</span> }
+                    <a href="@($"/u/{post.AuthorId}")" class="text-reset">@post.Author!.DisplayName</a>
+                    · @Local(post.CreatedUtc).ToString("yyyy-MM-dd HH:mm")
+                    @if (post.EditedUtc is not null) { <span>· @L["post.edited"]</span> }
+                    @if (post.Category is not null) { <span class="badge text-bg-light ms-1">@post.Category.Name</span> }
+                </div>
+                <h2 class="h4">@post.Title</h2>
+                <p style="white-space: pre-wrap">@post.Body</p>
+                @if (!string.IsNullOrEmpty(post.LinkUrl))
+                {
+                    <p><a href="@post.LinkUrl" target="_blank" rel="noopener noreferrer nofollow" dir="ltr">@post.LinkUrl</a></p>
+                }
+
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="submit" name="do" value="like" class="btn btn-sm @(likedByMe ? "btn-primary" : "btn-outline-primary")">♥ @likeCount</button>
+                    @if (post.AuthorId == UserId)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('editbox').open = true">@L["btn.edit"]</button>
+                    }
+                    @if (post.AuthorId == UserId || IsStaff)
+                    {
+                        <button type="submit" name="do" value="delete" class="btn btn-sm btn-outline-danger" onclick="@ConfirmJs("post.confirm_delete")">@L["act.delete"]</button>
+                    }
+                    @if (IsStaff)
+                    {
+                        <button type="submit" name="do" value="pin" class="btn btn-sm btn-outline-warning">@(post.IsPinned ? L["post.unpin"] : L["post.pin"])</button>
+                    }
+                    @if (CanBan(post.AuthorId))
+                    {
+                        <button type="submit" name="do" value="@("ban:" + post.AuthorId)" class="btn btn-sm btn-outline-danger" onclick="@ConfirmJs("member.confirm_ban")">@L["member.ban"]</button>
+                    }
+                    @if (post.AuthorId != UserId)
+                    {
+                        <details>
+                            <summary class="btn btn-sm btn-outline-secondary">@L["post.report"]</summary>
+                            <div class="d-flex gap-2 mt-2">
+                                <input name="reason_post" class="form-control form-control-sm" maxlength="300" placeholder="@L["post.report_reason"]" />
+                                <button type="submit" name="do" value="report:post" class="btn btn-sm btn-secondary">@L["act.send"]</button>
+                            </div>
+                        </details>
+                    }
+                </div>
+
+                @if (post.AuthorId == UserId)
+                {
+                    <details id="editbox" class="mt-3">
+                        <summary class="small">@L["btn.edit"]</summary>
+                        <input name="e_title" class="form-control my-2" maxlength="200" value="@post.Title" />
+                        <textarea name="e_body" class="form-control mb-2" rows="4" maxlength="5000">@post.Body</textarea>
+                        <input name="e_link" class="form-control mb-2" dir="ltr" maxlength="500" value="@post.LinkUrl" />
+                        <button type="submit" name="do" value="edit" class="btn btn-sm btn-primary">@L["btn.save"]</button>
+                    </details>
+                }
+            </div>
+        </div>
+
+        <h3 class="h5">@L.Format("post.comments", comments.Count)</h3>
+        @foreach (var c in comments.Where(c => c.ParentId == null))
+        {
+            @CommentBlock(c, false)
+            @foreach (var r in comments.Where(r => r.ParentId == c.Id))
+            {
+                <div class="ms-4">@CommentBlock(r, true)</div>
+            }
+            <details class="ms-4 mb-3">
+                <summary class="small">@L["comment.reply"]</summary>
+                <div class="d-flex gap-2 mt-1">
+                    <input name="@("reply_" + c.Id)" class="form-control form-control-sm" maxlength="2000" />
+                    <button type="submit" name="do" value="@("reply:" + c.Id)" class="btn btn-sm btn-primary">@L["act.send"]</button>
+                </div>
+            </details>
+        }
+
+        <div class="mt-3">
+            <textarea name="comment" class="form-control mb-2" rows="2" maxlength="2000" placeholder="@L["comment.write"]"></textarea>
+            <button type="submit" name="do" value="comment" class="btn btn-primary">@L["comment.send"]</button>
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter] public int PostId { get; set; }
+
+    private Post? post;
+    private List<PostComment> comments = [];
+    private int likeCount;
+    private bool likedByMe;
+    private GroupRole? authorRole;
+    private string? error, notice;
+
+    private RenderFragment CommentBlock(PostComment c, bool isReply) => @<div class="border rounded p-2 mb-2">
+        <div class="small text-muted">
+            <a href="@($"/u/{c.AuthorId}")" class="text-reset">@c.Author!.DisplayName</a> · @Local(c.CreatedUtc).ToString("yyyy-MM-dd HH:mm")
+        </div>
+        <div style="white-space: pre-wrap">@c.Body</div>
+        <div class="small">
+            @if (c.AuthorId == UserId || IsStaff)
+            {
+                <button type="submit" name="do" value="@("delcomment:" + c.Id)" class="btn btn-link btn-sm text-danger p-0 me-2">@L["act.delete"]</button>
+            }
+            @if (c.AuthorId != UserId)
+            {
+                <details class="d-inline">
+                    <summary class="d-inline text-secondary">@L["post.report"]</summary>
+                    <span class="d-flex gap-2 mt-1">
+                        <input name="@("reason_c" + c.Id)" class="form-control form-control-sm" maxlength="300" placeholder="@L["post.report_reason"]" />
+                        <button type="submit" name="do" value="@("report:c" + c.Id)" class="btn btn-sm btn-secondary">@L["act.send"]</button>
+                    </span>
+                </details>
+            }
+        </div>
+    </div>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadGroupAsync()) { if (Group is null) Nav.NavigateTo("/not-found"); return; }
+        await LoadPostAsync();
+        if (post is null) Nav.NavigateTo("/not-found");
+    }
+
+    private async Task LoadPostAsync()
+    {
+        post = await Db.Posts.Include(p => p.Author).Include(p => p.Category)
+            .FirstOrDefaultAsync(p => p.Id == PostId && p.GroupId == Group!.Id);
+        if (post is null) return;
+        comments = await Db.PostComments.Include(c => c.Author).Where(c => c.PostId == post.Id).OrderBy(c => c.CreatedUtc).ToListAsync();
+        likeCount = await Db.PostLikes.CountAsync(l => l.PostId == post.Id);
+        likedByMe = await Db.PostLikes.AnyAsync(l => l.PostId == post.Id && l.UserId == UserId);
+        authorRole = await Db.GroupMembers.Where(m => m.GroupId == Group!.Id && m.UserId == post.AuthorId)
+            .Select(m => (GroupRole?)m.Role).FirstOrDefaultAsync();
+    }
+
+    private bool CanBan(string targetId) =>
+        Me is not null && authorRole is not null && GroupService.CanManage(Me.Role, UserId, authorRole.Value, targetId);
+
+    private async Task Act()
+    {
+        if (post is null) return;
+        var act = Posted("do") ?? "";
+        var i = act.IndexOf(':');
+        var (verb, arg) = i >= 0 ? (act[..i], act[(i + 1)..]) : (act, "");
+
+        switch (verb)
+        {
+            case "like":
+            {
+                var like = await Db.PostLikes.FirstOrDefaultAsync(l => l.PostId == post.Id && l.UserId == UserId);
+                if (like is null) Db.PostLikes.Add(new PostLike { PostId = post.Id, UserId = UserId });
+                else Db.PostLikes.Remove(like);
+                await Db.SaveChangesAsync();
+                Reload();
+                return;
+            }
+            case "edit" when post.AuthorId == UserId:
+            {
+                var title = Posted("e_title")?.Trim() ?? "";
+                var link = Posted("e_link")?.Trim();
+                if (title.Length == 0) { error = "err.post_title"; break; }
+                if (!string.IsNullOrEmpty(link) && !IsHttpUrl(link)) { error = "err.post_link"; break; }
+                post.Title = Cut(title, 200);
+                post.Body = Cut(Posted("e_body")?.Trim() ?? "", 5000);
+                post.LinkUrl = string.IsNullOrEmpty(link) ? null : link;
+                post.EditedUtc = DateTime.UtcNow;
+                await Db.SaveChangesAsync();
+                Reload();
+                return;
+            }
+            case "delete" when post.AuthorId == UserId || IsStaff:
+                Db.Posts.Remove(post);
+                await Db.SaveChangesAsync();
+                Nav.NavigateTo($"/g/{Slug}", forceLoad: true);
+                return;
+            case "pin" when IsStaff:
+                post.IsPinned = !post.IsPinned;
+                await Db.SaveChangesAsync();
+                Reload();
+                return;
+            case "ban":
+                if (await Groups.BanAsync(Group!.Id, UserId, arg)) { Nav.NavigateTo($"/g/{Slug}", forceLoad: true); return; }
+                break;
+            case "comment":
+            case "reply":
+            {
+                int? parentId = null;
+                string body;
+                if (verb == "reply")
+                {
+                    if (!int.TryParse(arg, out var pid)) break;
+                    var parent = comments.FirstOrDefault(c => c.Id == pid);
+                    if (parent is null) break;
+                    // One level only: a reply to a reply attaches to the top-level comment.
+                    parentId = parent.ParentId ?? parent.Id;
+                    body = Posted("reply_" + pid)?.Trim() ?? "";
+                }
+                else body = Posted("comment")?.Trim() ?? "";
+
+                if (body.Length == 0) { error = "err.comment_empty"; break; }
+                Db.PostComments.Add(new PostComment { PostId = post.Id, AuthorId = UserId, ParentId = parentId, Body = Cut(body, 2000) });
+                await Db.SaveChangesAsync();
+
+                if (post.AuthorId != UserId)
+                {
+                    var me = await Db.Users.Where(u => u.Id == UserId).Select(u => u.DisplayName).FirstAsync();
+                    await Notifications.AddAsync(post.AuthorId, NotificationTypes.NewComment, name: me, groupId: Group!.Id, url: $"/g/{Slug}/post/{post.Id}");
+                }
+                Reload();
+                return;
+            }
+            case "delcomment" when int.TryParse(arg, out var cid):
+            {
+                var c = comments.FirstOrDefault(x => x.Id == cid);
+                if (c is null || (c.AuthorId != UserId && !IsStaff)) break;
+                // Replies go first so none is left pointing at a deleted comment.
+                Db.PostComments.RemoveRange(comments.Where(r => r.ParentId == c.Id));
+                await Db.SaveChangesAsync();
+                Db.PostComments.Remove(c);
+                await Db.SaveChangesAsync();
+                Reload();
+                return;
+            }
+            case "report":
+            {
+                int? commentId = arg.StartsWith('c') && int.TryParse(arg[1..], out var rc) ? rc : null;
+                var reason = Posted(commentId is null ? "reason_post" : "reason_c" + commentId)?.Trim() ?? "";
+                if (reason.Length == 0) { error = "err.report_reason"; break; }
+                Db.PostReports.Add(new PostReport { PostId = post.Id, CommentId = commentId, ReporterId = UserId, Reason = Cut(reason, 300) });
+                await Db.SaveChangesAsync();
+                notice = "post.reported";
+                break;
+            }
+        }
+        await LoadPostAsync();
+    }
+
+    private string ConfirmJs(string key) => "return confirm('" + L[key].Replace("'", "\\'") + "')";
+
+    private static string Cut(string s, int max) => s.Length > max ? s[..max] : s;
+}

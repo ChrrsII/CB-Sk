@@ -36,6 +36,14 @@ Password-reset emails are only written to the console log until a real sender re
 | A8 Chat | `/chat` | `Components/Pages/Chat.razor` |
 | A9 Notifications | `/notifications` | `Components/Pages/Notifications.razor` |
 | A10 Search (people) | `/search` | `Components/Pages/Search.razor` |
+| G1 Community | `/g/{slug}` | `Components/Pages/GroupPages/Community.razor` |
+| G2 Post | `/g/{slug}/post/{id}` | `GroupPages/PostView.razor` |
+| G3 Classroom | `/g/{slug}/classroom` | `GroupPages/Classroom.razor` |
+| G4 Calendar | `/g/{slug}/calendar` | `GroupPages/Calendar.razor` |
+| G5 Event | `/g/{slug}/calendar/{id}` | `GroupPages/EventView.razor` |
+| G6 Members | `/g/{slug}/members` | `GroupPages/Members.razor` |
+| G7 Map | `/g/{slug}/map` | `GroupPages/MemberMap.razor` |
+| G8 About | `/g/{slug}/about` | `GroupPages/About.razor` |
 | G9 Join or pay | `/g/{slug}/join` (+ `/join/return`, `/dev/pay/{id}`) | `Components/Pages/Join.razor`, `JoinReturn.razor`, `DevPay.razor` |
 | R1 Parent dashboard (placeholder, lists linked children) | `/parent` | `Components/Pages/Parent/ParentHome.razor` |
 
@@ -82,6 +90,22 @@ INSERT INTO JoinQuestions (GroupId, Text, SortOrder) SELECT Id, N'What grade are
 ```
 
 After pulling, add a migration: `Add-Migration JoinAndPayments`, then `Update-Database`. Log in as a student and open `/g/math-1/join`.
+
+### Notes on G1 to G8
+
+- All group pages share `GroupPageBase` (finds the group and your role; non-members are sent to the About page) and `GroupHeader` (name and tabs).
+- **Feed (G1, G2):** text posts with an optional link, up to 10 categories (staff-only ones marked 🔒), sorting (Default = pinned first then latest activity; Top = most likes), likes, one level of comments, report, edit, delete, pin. Ban deletes the member's posts and comments from the last 7 days. Images and files wait for file storage.
+- **Classroom (G3):** create and reorder courses (Open, Buy now, Time unlock, Private). Buy now stays locked until course payments exist; the progress bar shows 0% until lessons exist (C screens).
+- **Calendar (G4, G5):** month and list views, weeks start on Saturday, times in your own time zone. Repeating events (weekly, monthly) never end for now. Join meeting opens 15 minutes before the start. Staff see Attendance (tick who came) and Edit.
+- **Members (G6):** parents are not listed. Only the Teacher can make or remove an Assistant; an Assistant can remove or ban Students only.
+- **Map (G7):** shows members who tick "Show my city" in Settings. Pins come from a built-in list of Egyptian cities (`Services/EgyptCities.cs`); the map uses OpenStreetMap through Leaflet loaded from unpkg (`wwwroot/map.js`).
+- **About (G8):** public. Cover, video (YouTube and Vimeo embed), rules and price come from the Group row; the group settings screen will edit them. Until then:
+
+```sql
+UPDATE Groups SET Rules = N'Be kind. No spam.', CoverUrl = N'https://example.com/cover.jpg', VideoUrl = N'https://www.youtube.com/watch?v=XXXX' WHERE Slug = 'math-1';
+```
+
+After pulling, add one migration for G9 and G1 to G8 together: `Add-Migration CommunityCalendarClassroom`, then `Update-Database`.
 
 ## How it works
 
