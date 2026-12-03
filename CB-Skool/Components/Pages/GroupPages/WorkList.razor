@@ -1,0 +1,80 @@
+@page "/g/{Slug}/classroom/{CourseId:int}/work"
+@attribute [Authorize]
+@inherits CoursePageBase
+@inject WorkService Work
+
+<PageTitle>@L["course.tab.work"]</PageTitle>
+
+@if (Group is not null && Course is not null)
+{
+    <GroupHeader Group="Group" Active="/classroom" />
+    <p><a href="@($"/g/{Slug}/classroom")">← @L["course.back"]</a></p>
+    <h2 class="h4">@Course.Title</h2>
+    <CourseTabs Slug="@Slug" CourseId="CourseId" Active="work" />
+
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <a class="btn btn-sm @(filter == "" ? "btn-dark" : "btn-outline-dark")" href="@CourseWorkUrl">@L["post.all"]</a>
+        @foreach (var s in Enum.GetValues<WorkStatus>())
+        {
+            <a class="btn btn-sm @(filter == s.ToString() ? "btn-dark" : "btn-outline-dark")" href="@($"{CourseWorkUrl}?status={s}")">@L["work.status." + s]</a>
+        }
+    </div>
+
+    @if (rows.Count == 0)
+    {
+        <p class="text-muted">@L["work.empty"]</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr><th>@L["work.title"]</th><th>@L["work.type"]</th><th>@L["work.due"]</th><th>@L["pay.status"]</th><th>@L["work.score"]</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in rows)
+                    {
+                        <tr>
+                            <td><a href="@ItemUrl(r.Item)">@r.Item.Title</a></td>
+                            <td>@L["work.type." + r.Item.Type]</td>
+                            <td>@(DueOf(r.Item) is { } d ? Local(d).ToString("yyyy-MM-dd HH:mm") : "—")</td>
+                            <td><span class="badge text-bg-@Badge(r.Status)">@L["work.status." + r.Status]</span></td>
+                            <td>@(r.Score is null ? "—" : $"{r.Score:0.##} / {r.Max:0.##}")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "status")] private string? statusQuery { get; set; }
+
+    private List<WorkRow> rows = [];
+    private string filter = "";
+
+    private string CourseWorkUrl => $"{CourseUrl}/work";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadCourseAsync(studentOnly: true)) return;
+        filter = Enum.TryParse<WorkStatus>(statusQuery, out var f) && Enum.IsDefined(f) ? f.ToString() : "";
+        rows = await Work.GetRowsAsync(CourseId, UserId);
+        if (filter != "") rows = rows.Where(r => r.Status.ToString() == filter).ToList();
+    }
+
+    private string ItemUrl(WorkItem w) =>
+        w.Type == WorkType.Assignment ? $"{CourseWorkUrl}/assignment/{w.Id}" : $"{CourseWorkUrl}/quiz/{w.Id}";
+
+    private static DateTime? DueOf(WorkItem w) => w.Type == WorkType.Quiz ? w.ClosesUtc : w.DueUtc;
+
+    private static string Badge(WorkStatus s) => s switch
+    {
+        WorkStatus.Graded or WorkStatus.Returned => "success",
+        WorkStatus.Submitted => "info",
+        WorkStatus.Late => "warning",
+        WorkStatus.Missing => "danger",
+        _ => "secondary"
+    };
+}

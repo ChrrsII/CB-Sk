@@ -1,0 +1,61 @@
+@page "/g/{Slug}/classroom/{CourseId:int}/buy"
+@attribute [Authorize(Policy = "Student")]
+@inherits CoursePageBase
+@inject PaymentService PaySvc
+@inject PaymentProviderRegistry Providers
+@inject UserManager<AppUser> Users
+
+<PageTitle>@L["course.buy"]</PageTitle>
+
+@if (Group is not null && Course is not null)
+{
+    <div class="form-card">
+        <h1 class="h4">@Course.Title</h1>
+        <div class="alert alert-light border">
+            <div class="fs-4 fw-bold">@Money.Format(Course.PriceMinor, Group.Currency) <span class="fs-6 fw-normal text-muted">@L["join.one_time"]</span></div>
+            <div class="small text-muted">@L["join.you_pay_only"]</div>
+        </div>
+        @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
+
+        <form method="post" @formname="course-buy" @onsubmit="Submit">
+            <AntiforgeryToken />
+            @foreach (var m in methods)
+            {
+                <label class="choice-card d-block mb-2">
+                    <input type="radio" name="method" value="@m.Id" />
+                    <span class="ms-2">@L[m.LocKey]</span>
+                </label>
+            }
+            @if (methods.Count == 0) { <div class="alert alert-warning">@L["join.no_methods"]</div> }
+            <button type="submit" class="btn btn-primary w-100" disabled="@(methods.Count == 0)">@L["join.btn.pay"]</button>
+        </form>
+    </div>
+}
+
+@code {
+    private List<PaymentMethodInfo> methods = [];
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Already open (bought, free or staff): go straight to the course.
+        if (!await LoadCourseAsync(requireAccess: false)) return;
+        if (HasAccess || Course!.Access != CourseAccess.BuyNow) { Nav.NavigateTo(CourseUrl); return; }
+        methods = Providers.AvailableMethods.ToList();
+    }
+
+    private async Task Submit()
+    {
+        var method = Posted("method");
+        if (string.IsNullOrEmpty(method) || Providers.Find(method) is null) { error = "err.join_method"; return; }
+        var student = await Users.GetUserAsync(Http.User);
+        if (student is null) return;
+
+        var payment = await PaySvc.CreateCoursePendingAsync(student, Course!, Group!, method);
+        if (payment is null) { error = "err.generic"; return; }
+
+        // The student comes back to the course, which opens as soon as the provider confirms the payment.
+        var checkout = await PaySvc.StartCheckoutAsync(payment, CourseUrl);
+        Nav.NavigateTo(checkout, forceLoad: true);
+    }
+}

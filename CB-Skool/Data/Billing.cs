@@ -22,6 +22,9 @@ public class Payment
     public string StudentId { get; set; } = "";
     public int GroupId { get; set; }
     public Group? Group { get; set; }
+
+    /// <summary>Set when the payment buys one course (Buy now) instead of joining the group.</summary>
+    public int? CourseId { get; set; }
     public string Provider { get; set; } = "";
 
     /// <summary>instapay, fawry, wallet or card.</summary>

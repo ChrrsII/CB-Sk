@@ -1,0 +1,126 @@
+@page "/g/{Slug}/classroom/{CourseId:int}/work/assignment/{ItemId:int}"
+@attribute [Authorize]
+@inherits CoursePageBase
+@inject NotificationService Notifications
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@(item?.Title ?? L["brand"])</PageTitle>
+
+@if (Group is not null && Course is not null && item is not null)
+{
+    <GroupHeader Group="Group" Active="/classroom" />
+    <p><a href="@($"{CourseUrl}/work")">← @L["course.tab.work"]</a></p>
+
+    <div class="form-card" style="max-width: 800px">
+        <h2 class="h4">@item.Title</h2>
+        <div class="small text-muted mb-3">
+            @L["work.due"]: @(item.DueUtc is null ? "—" : Local(item.DueUtc.Value).ToString("yyyy-MM-dd HH:mm"))
+            · @L["work.max"]: @item.MaxScore.ToString("0.##")
+        </div>
+        @if (!string.IsNullOrWhiteSpace(item.Instructions)) { <p style="white-space: pre-wrap">@item.Instructions</p> }
+        @if (files.Count > 0)
+        {
+            <ul>@foreach (var f in files) { <li><a href="@f.Url" target="_blank" rel="noopener noreferrer">@f.Title</a></li> }</ul>
+        }
+
+        @if (sub is not null)
+        {
+            <div class="alert alert-light border">
+                <div class="fw-bold">@L["assign.yours"] · @Local(sub.SubmittedUtc).ToString("yyyy-MM-dd HH:mm") @if (sub.IsLate) { <span class="badge text-bg-warning">@L["work.status.Late"]</span> }</div>
+                @if (!string.IsNullOrWhiteSpace(sub.Text)) { <div style="white-space: pre-wrap">@sub.Text</div> }
+                @if (!string.IsNullOrWhiteSpace(sub.LinkUrl)) { <div><a href="@sub.LinkUrl" target="_blank" rel="noopener noreferrer nofollow" dir="ltr">@sub.LinkUrl</a></div> }
+            </div>
+        }
+        @if (sub?.Status is SubmissionStatus.Graded or SubmissionStatus.Returned)
+        {
+            <div class="alert alert-success">
+                <div class="fw-bold">@L["work.score"]: @(sub.Score is null ? "—" : $"{sub.Score:0.##} / {item.MaxScore:0.##}")</div>
+                @if (!string.IsNullOrWhiteSpace(sub.Feedback)) { <div style="white-space: pre-wrap">@L["assign.feedback"]: @sub.Feedback</div> }
+            </div>
+        }
+
+        @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
+
+        @if (!CanSubmit(out var closedReason))
+        {
+            @if (closedReason is not null) { <div class="alert alert-secondary">@L[closedReason]</div> }
+        }
+        else
+        {
+            <form method="post" @formname="assignment" @onsubmit="Submit">
+                <AntiforgeryToken />
+                <div class="mb-3">
+                    <label class="form-label" for="text">@L["assign.text"]</label>
+                    <textarea id="text" name="text" class="form-control" rows="5" maxlength="5000">@(Posted("text") ?? sub?.Text)</textarea>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="link">@L["assign.link"]</label>
+                    <input id="link" name="link" class="form-control" dir="ltr" maxlength="500" value="@(Posted("link") ?? sub?.LinkUrl)" />
+                    <div class="form-text">@L["assign.link.help"]</div>
+                </div>
+                <button type="submit" class="btn btn-primary">@(sub is null ? L["assign.submit"] : L["assign.resubmit"])</button>
+            </form>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int ItemId { get; set; }
+
+    private WorkItem? item;
+    private WorkSubmission? sub;
+    private List<(string Title, string Url)> files = [];
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadCourseAsync(studentOnly: true)) return;
+        await LoadAsync();
+        if (item is null) Nav.NavigateTo($"{CourseUrl}/work");
+    }
+
+    private async Task LoadAsync()
+    {
+        item = await Db.WorkItems.FirstOrDefaultAsync(w => w.Id == ItemId && w.CourseId == CourseId && w.Type == WorkType.Assignment);
+        if (item is not null && !CourseRules.IsPublishedNow(item)) item = null;
+        if (item is null) return;
+        files = ParseLinks(item.FilesText);
+        sub = await Db.WorkSubmissions.FirstOrDefaultAsync(s => s.WorkItemId == item.Id && s.StudentId == UserId);
+    }
+
+    /// <summary>Students can turn in until grading. A returned piece can be resubmitted when the teacher allows it.</summary>
+    private bool CanSubmit(out string? closedReason)
+    {
+        closedReason = null;
+        if (item is null) return false;
+        if (sub?.Status == SubmissionStatus.Graded) { closedReason = "assign.closed_graded"; return false; }
+        if (sub is not null && !item.AllowResubmit) { closedReason = "assign.closed_resubmit"; return false; }
+        if (item.DueUtc is not null && DateTime.UtcNow > item.DueUtc && !item.AllowLate) { closedReason = "assign.closed_late"; return false; }
+        return true;
+    }
+
+    private async Task Submit()
+    {
+        if (item is null || !CanSubmit(out _)) return;
+        var text = Posted("text")?.Trim();
+        var link = Posted("link")?.Trim();
+        if (string.IsNullOrEmpty(text) && string.IsNullOrEmpty(link)) { error = "err.assign_empty"; return; }
+        if (!string.IsNullOrEmpty(link) && !IsHttpUrl(link)) { error = "err.post_link"; return; }
+
+        var now = DateTime.UtcNow;
+        var first = sub is null;
+        sub ??= new WorkSubmission { WorkItemId = item.Id, StudentId = UserId };
+        sub.Text = string.IsNullOrEmpty(text) ? null : Cut(text, 5000);
+        sub.LinkUrl = string.IsNullOrEmpty(link) ? null : link;
+        sub.SubmittedUtc = now;
+        sub.IsLate = item.DueUtc is not null && now > item.DueUtc;
+        sub.Status = SubmissionStatus.Submitted;
+        sub.Score = null;
+        if (first) Db.WorkSubmissions.Add(sub);
+        await Db.SaveChangesAsync();
+
+        var me = await Db.Users.Where(u => u.Id == UserId).Select(u => u.DisplayName).FirstAsync();
+        await Notifications.AddAsync(Group!.OwnerId, NotificationTypes.WorkSubmitted, name: me, groupId: Group.Id, url: CourseUrl);
+        Reload();
+    }
+}

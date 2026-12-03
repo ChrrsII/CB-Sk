@@ -44,6 +44,13 @@ Password-reset emails are only written to the console log until a real sender re
 | G6 Members | `/g/{slug}/members` | `GroupPages/Members.razor` |
 | G7 Map | `/g/{slug}/map` | `GroupPages/MemberMap.razor` |
 | G8 About | `/g/{slug}/about` | `GroupPages/About.razor` |
+| C1 Course | `/g/{slug}/classroom/{id}` (+ `/buy`) | `GroupPages/CourseHome.razor`, `CourseBuy.razor` |
+| C2 Lesson | `…/lesson/{id}` | `GroupPages/LessonView.razor` |
+| C3 Work list | `…/work` | `GroupPages/WorkList.razor` |
+| C4 Assignment | `…/work/assignment/{id}` | `GroupPages/AssignmentView.razor` |
+| C5 Take quiz | `…/work/quiz/{id}` | `GroupPages/QuizTake.razor` |
+| C6 Quiz result | `…/work/quiz/{id}/result/{attemptId}` | `GroupPages/QuizResult.razor` |
+| C7 Grades and reports | `…/grades` | `GroupPages/Grades.razor` |
 | G9 Join or pay | `/g/{slug}/join` (+ `/join/return`, `/dev/pay/{id}`) | `Components/Pages/Join.razor`, `JoinReturn.razor`, `DevPay.razor` |
 | R1 Parent dashboard (placeholder, lists linked children) | `/parent` | `Components/Pages/Parent/ParentHome.razor` |
 
@@ -105,7 +112,39 @@ After pulling, add a migration: `Add-Migration JoinAndPayments`, then `Update-Da
 UPDATE Groups SET Rules = N'Be kind. No spam.', CoverUrl = N'https://example.com/cover.jpg', VideoUrl = N'https://www.youtube.com/watch?v=XXXX' WHERE Slug = 'math-1';
 ```
 
-After pulling, add one migration for G9 and G1 to G8 together: `Add-Migration CommunityCalendarClassroom`, then `Update-Database`.
+If you have not migrated since G9, the one migration after C1 to C7 covers G9, G1 to G8 and C1 to C7 together (see below).
+
+### Notes on C1 to C7
+
+- There is no teacher editor yet (T1 to T8), so course content is added with SQL for now (below). Students only see published courses, lessons and work.
+- **Access:** Open, Time unlock (after the date), Buy now (after payment, through `/buy` and the payment provider, 10% fee as usual), Private (staff only). Staff preview everything but cannot turn work in.
+- **Lessons:** video link (YouTube and Vimeo play inline, `.mp4` plays directly), text, file links, Mark complete, previous and next, comments. Drip: a lesson or module opens N days after the student joined.
+- **Assignments:** text and/or a link (file and photo uploads come with file storage; students paste a Google Drive link). Resubmitting follows the item's rules (allow late, allow resubmit).
+- **Quizzes:** choice questions are graded automatically. Short and long answers show "Waiting for grading" until the Teacher marks them (grading screen is T6). Timer, opening and closing times and attempts are enforced on the server. Answers save on every Save, Next and Previous.
+- **Grades (C7):** raw scores and total points earned out of points possible for graded items. No weights and no combined percentage. Reports appear when their status is Sent (T8 will create and send them).
+
+Sample content for the group `math-1` (replace the ids that the INSERTs return):
+
+```sql
+DECLARE @g int = (SELECT Id FROM Groups WHERE Slug = 'math-1');
+INSERT INTO Courses (GroupId, Title, Description, Access, PriceMinor, SortOrder, IsPublished) VALUES (@g, N'Algebra', N'Term 1', 1, 0, 1, 1);
+DECLARE @c int = SCOPE_IDENTITY();
+INSERT INTO CourseModules (CourseId, Title, SortOrder) VALUES (@c, N'Unit 1', 1);
+DECLARE @m int = SCOPE_IDENTITY();
+INSERT INTO Lessons (CourseId, ModuleId, Title, VideoUrl, Body, SortOrder, IsPublished) VALUES (@c, @m, N'Lesson 1', N'https://www.youtube.com/watch?v=XXXX', N'Notes', 1, 1);
+-- WorkItems.Type: 1 Assignment, 2 Quiz, 3 External form
+INSERT INTO WorkItems (CourseId, Type, Title, Instructions, DueUtc, MaxScore, IsPublished, AllowLate, AllowResubmit, MaxAttempts, ShowAnswers, OneQuestionAtATime)
+VALUES (@c, 1, N'Homework 1', N'Solve page 10', DATEADD(day, 7, SYSUTCDATETIME()), 10, 1, 1, 1, 1, 0, 0);
+INSERT INTO WorkItems (CourseId, Type, Title, MaxScore, IsPublished, AllowLate, AllowResubmit, MaxAttempts, TimeLimitMinutes, ShowAnswers, OneQuestionAtATime)
+VALUES (@c, 2, N'Quiz 1', 3, 1, 1, 1, 2, 10, 1, 0);
+DECLARE @q int = SCOPE_IDENTITY();
+-- QuestionType: 1 multiple choice, 2 multi-select, 3 true/false, 4 short, 5 long. CorrectAnswer is an option index ("1"), indexes ("0,2") or true/false.
+INSERT INTO QuizQuestions (WorkItemId, Type, Text, Points, SortOrder, OptionsJson, CorrectAnswer) VALUES (@q, 1, N'2 + 2 = ?', 1, 1, N'["3","4","5"]', N'1');
+INSERT INTO QuizQuestions (WorkItemId, Type, Text, Points, SortOrder, CorrectAnswer) VALUES (@q, 3, N'Zero is even', 1, 2, N'true');
+INSERT INTO QuizQuestions (WorkItemId, Type, Text, Points, SortOrder) VALUES (@q, 4, N'Name a prime number', 1, 3);
+```
+
+After pulling, add one migration for everything since G9: `Add-Migration LearningScreens`, then `Update-Database`.
 
 ## How it works
 

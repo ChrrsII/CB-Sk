@@ -1,0 +1,13 @@
+<ul class="nav nav-pills mb-3">
+    <li class="nav-item"><a class="nav-link @(Active == "lessons" ? "active" : "")" href="@Base">@L["course.tab.lessons"]</a></li>
+    <li class="nav-item"><a class="nav-link @(Active == "work" ? "active" : "")" href="@(Base + "/work")">@L["course.tab.work"]</a></li>
+    <li class="nav-item"><a class="nav-link @(Active == "grades" ? "active" : "")" href="@(Base + "/grades")">@L["course.tab.grades"]</a></li>
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public string Slug { get; set; } = "";
+    [Parameter, EditorRequired] public int CourseId { get; set; }
+    [Parameter, EditorRequired] public string Active { get; set; } = "";
+
+    private string Base => $"/g/{Slug}/classroom/{CourseId}";
+}

@@ -1,0 +1,264 @@
+@page "/g/{Slug}/classroom/{CourseId:int}/work/quiz/{ItemId:int}"
+@attribute [Authorize]
+@inherits CoursePageBase
+@inject NotificationService Notifications
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@(item?.Title ?? L["brand"])</PageTitle>
+
+@if (Group is not null && Course is not null && item is not null)
+{
+    <GroupHeader Group="Group" Active="/classroom" />
+    <p><a href="@($"{CourseUrl}/work")">← @L["course.tab.work"]</a></p>
+
+    <div class="form-card" style="max-width: 800px">
+        <h2 class="h4">@item.Title</h2>
+        @if (!string.IsNullOrWhiteSpace(item.Instructions)) { <p style="white-space: pre-wrap">@item.Instructions</p> }
+        @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
+
+        @if (item.Type == WorkType.ExternalForm)
+        {
+            @if (IsHttpUrl(item.ExternalUrl))
+            {
+                <p><a class="btn btn-outline-primary" href="@item.ExternalUrl" target="_blank" rel="noopener noreferrer">@L["quiz.open_form"]</a></p>
+            }
+            @if (formDone is not null)
+            {
+                <div class="alert alert-success">✓ @L["quiz.form_done"] @(formDone.Score is null ? "" : $"· {formDone.Score:0.##} / {item.MaxScore:0.##}")</div>
+            }
+            else
+            {
+                <form method="post" @formname="quiz-form" @onsubmit="MarkFormDone">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn btn-primary">@L["quiz.i_did_it"]</button>
+                </form>
+            }
+        }
+        else if (notOpenYet)
+        {
+            <div class="alert alert-warning">@L["quiz.opens"] @Local(item.OpensUtc!.Value).ToString("yyyy-MM-dd HH:mm")</div>
+        }
+        else if (attempt is null)
+        {
+            <ul class="small text-muted">
+                @if (item.TimeLimitMinutes is > 0) { <li>@L.Format("quiz.timelimit", item.TimeLimitMinutes)</li> }
+                <li>@L.Format("quiz.attempts_left", Math.Max(0, item.MaxAttempts - finished.Count))</li>
+                @if (item.ClosesUtc is not null) { <li>@L["quiz.closes"] @Local(item.ClosesUtc.Value).ToString("yyyy-MM-dd HH:mm")</li> }
+            </ul>
+
+            @foreach (var a in finished)
+            {
+                <div><a href="@($"{CourseUrl}/work/quiz/{item.Id}/result/{a.Id}")">@L["quiz.result"] · @Local(a.SubmittedUtc!.Value).ToString("yyyy-MM-dd HH:mm")</a></div>
+            }
+
+            @if (closed)
+            {
+                <div class="alert alert-secondary mt-3">@L["quiz.closed"]</div>
+            }
+            else if (finished.Count >= item.MaxAttempts)
+            {
+                <div class="alert alert-secondary mt-3">@L["quiz.no_attempts"]</div>
+            }
+            else if (questions.Count == 0)
+            {
+                <div class="alert alert-secondary mt-3">@L["quiz.no_questions"]</div>
+            }
+            else
+            {
+                <form method="post" @formname="quiz-start" @onsubmit="Start">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn btn-primary mt-3">@L["quiz.start"]</button>
+                </form>
+            }
+        }
+        else
+        {
+            var deadline = QuizRules.Deadline(item, attempt);
+            @if (deadline is not null)
+            {
+                <div class="alert alert-info py-2">⏱ <span id="cbtimer" data-deadline="@deadline.Value.ToString("o")">--:--:--</span></div>
+            }
+
+            <form method="post" @formname="quiz-take" @onsubmit="Act">
+                <AntiforgeryToken />
+                @foreach (var q in Visible())
+                {
+                    <div class="mb-4">
+                        <div class="fw-bold mb-1">@(questions.IndexOf(q) + 1). @q.Text <span class="small text-muted">(@q.Points.ToString("0.##"))</span></div>
+                        @switch (q.Type)
+                        {
+                            case QuestionType.MultipleChoice:
+                                @foreach (var (opt, i) in QuizRules.Options(q).Select((o, n) => (o, n)))
+                                {
+                                    <label class="d-block"><input type="radio" name="@("a_" + q.Id)" value="@i" checked="@(Saved(q) == i.ToString())" /> @opt</label>
+                                }
+                                break;
+                            case QuestionType.MultiSelect:
+                                @foreach (var (opt, i) in QuizRules.Options(q).Select((o, n) => (o, n)))
+                                {
+                                    <label class="d-block"><input type="checkbox" name="@("a_" + q.Id)" value="@i" checked="@SavedSet(q).Contains(i.ToString())" /> @opt</label>
+                                }
+                                break;
+                            case QuestionType.TrueFalse:
+                                <label class="d-block"><input type="radio" name="@("a_" + q.Id)" value="true" checked="@(Saved(q) == "true")" /> @L["quiz.true"]</label>
+                                <label class="d-block"><input type="radio" name="@("a_" + q.Id)" value="false" checked="@(Saved(q) == "false")" /> @L["quiz.false"]</label>
+                                break;
+                            case QuestionType.ShortAnswer:
+                                <input name="@("a_" + q.Id)" class="form-control" maxlength="300" value="@Saved(q)" />
+                                break;
+                            default:
+                                <textarea name="@("a_" + q.Id)" class="form-control" rows="5" maxlength="5000">@Saved(q)</textarea>
+                                break;
+                        }
+                    </div>
+                }
+
+                <div class="d-flex flex-wrap gap-2">
+                    @if (item.OneQuestionAtATime)
+                    {
+                        @if (index > 0) { <button type="submit" name="do" value="prev" class="btn btn-outline-secondary">‹ @L["lesson.prev"]</button> }
+                        @if (index < questions.Count - 1) { <button type="submit" name="do" value="next" class="btn btn-outline-secondary">@L["lesson.next"] ›</button> }
+                    }
+                    <button type="submit" name="do" value="save" class="btn btn-outline-primary">@L["quiz.save"]</button>
+                    <button id="cb-submit" type="submit" name="do" value="submit" class="btn btn-primary ms-auto">@L["quiz.submit"]</button>
+                </div>
+            </form>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int ItemId { get; set; }
+    [SupplyParameterFromQuery(Name = "q")] private int? qQuery { get; set; }
+
+    private WorkItem? item;
+    private List<QuizQuestion> questions = [];
+    private List<QuizAttempt> finished = [];
+    private QuizAttempt? attempt;
+    private Dictionary<int, string> saved = [];
+    private WorkSubmission? formDone;
+    private bool notOpenYet, closed;
+    private int index;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadCourseAsync(studentOnly: true)) return;
+        await LoadAsync();
+        if (item is null) Nav.NavigateTo($"{CourseUrl}/work");
+    }
+
+    private async Task LoadAsync()
+    {
+        item = await Db.WorkItems.FirstOrDefaultAsync(w => w.Id == ItemId && w.CourseId == CourseId && w.Type != WorkType.Assignment);
+        if (item is not null && !CourseRules.IsPublishedNow(item)) item = null;
+        if (item is null) return;
+
+        if (item.Type == WorkType.ExternalForm)
+        {
+            formDone = await Db.WorkSubmissions.FirstOrDefaultAsync(s => s.WorkItemId == item.Id && s.StudentId == UserId);
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        notOpenYet = item.OpensUtc is not null && item.OpensUtc > now;
+        closed = item.ClosesUtc is not null && item.ClosesUtc < now;
+        questions = await Db.QuizQuestions.Where(q => q.WorkItemId == item.Id).OrderBy(q => q.SortOrder).ThenBy(q => q.Id).ToListAsync();
+
+        var mine = await Db.QuizAttempts.Where(a => a.WorkItemId == item.Id && a.StudentId == UserId).OrderBy(a => a.StartedUtc).ToListAsync();
+        finished = mine.Where(a => a.SubmittedUtc != null).ToList();
+        attempt = mine.FirstOrDefault(a => a.SubmittedUtc == null);
+
+        if (attempt is not null)
+        {
+            // Time is up: hand in what was saved.
+            var deadline = QuizRules.Deadline(item, attempt);
+            if (deadline is not null && now > deadline)
+            {
+                var doneId = await FinishAsync(attempt);
+                Nav.NavigateTo($"{CourseUrl}/work/quiz/{item.Id}/result/{doneId}");
+                return;
+            }
+            saved = await Db.AttemptAnswers.Where(a => a.AttemptId == attempt.Id).ToDictionaryAsync(a => a.QuestionId, a => a.Answer);
+            index = Math.Clamp(qQuery ?? 0, 0, Math.Max(0, questions.Count - 1));
+        }
+    }
+
+    private IEnumerable<QuizQuestion> Visible() =>
+        item!.OneQuestionAtATime && questions.Count > 0 ? [questions[index]] : questions;
+
+    private string? Saved(QuizQuestion q) => saved.TryGetValue(q.Id, out var a) ? a : null;
+    private HashSet<string> SavedSet(QuizQuestion q) => (Saved(q) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+
+    private async Task MarkFormDone()
+    {
+        if (item is null || item.Type != WorkType.ExternalForm || formDone is not null) return;
+        Db.WorkSubmissions.Add(new WorkSubmission { WorkItemId = item.Id, StudentId = UserId, IsLate = item.DueUtc is not null && DateTime.UtcNow > item.DueUtc });
+        await Db.SaveChangesAsync();
+        Reload();
+    }
+
+    private async Task Start()
+    {
+        if (item is null || attempt is not null || notOpenYet || closed || questions.Count == 0) return;
+        if (finished.Count >= item.MaxAttempts) return;
+        Db.QuizAttempts.Add(new QuizAttempt { WorkItemId = item.Id, StudentId = UserId });
+        await Db.SaveChangesAsync();
+        Reload();
+    }
+
+    private async Task Act()
+    {
+        if (item is null || attempt is null) return;
+        var act = Posted("do") ?? "save";
+
+        // Save the answers on this page first. Only the questions that were shown are touched.
+        foreach (var q in Visible())
+        {
+            var value = string.Join(",", Http.Request.Form["a_" + q.Id].ToArray()).Trim();
+            if (value.Length > 5000) value = value[..5000];
+            var row = await Db.AttemptAnswers.FirstOrDefaultAsync(a => a.AttemptId == attempt.Id && a.QuestionId == q.Id);
+            if (row is null) Db.AttemptAnswers.Add(new AttemptAnswer { AttemptId = attempt.Id, QuestionId = q.Id, Answer = value });
+            else row.Answer = value;
+        }
+        await Db.SaveChangesAsync();
+
+        if (act == "submit")
+        {
+            var id = await FinishAsync(attempt);
+            Nav.NavigateTo($"{CourseUrl}/work/quiz/{item.Id}/result/{id}", forceLoad: true);
+            return;
+        }
+
+        var target = act == "next" ? index + 1 : act == "prev" ? index - 1 : index;
+        Nav.NavigateTo($"{CourseUrl}/work/quiz/{item.Id}?q={Math.Clamp(target, 0, Math.Max(0, questions.Count - 1))}", forceLoad: true);
+    }
+
+    /// <summary>Grades the choice questions and closes the attempt. Short and long answers wait for the Teacher.</summary>
+    private async Task<int> FinishAsync(QuizAttempt a)
+    {
+        var answers = await Db.AttemptAnswers.Where(x => x.AttemptId == a.Id).ToListAsync();
+        decimal total = 0;
+        var manual = false;
+        foreach (var q in questions)
+        {
+            var row = answers.FirstOrDefault(x => x.QuestionId == q.Id);
+            if (row is null)
+            {
+                row = new AttemptAnswer { AttemptId = a.Id, QuestionId = q.Id, Answer = "" };
+                Db.AttemptAnswers.Add(row);
+                answers.Add(row);
+            }
+            row.Points = QuizRules.AutoPoints(q, row.Answer);
+            if (row.Points is null) manual = true; else total += row.Points.Value;
+        }
+        a.SubmittedUtc = DateTime.UtcNow;
+        a.Score = total;
+        a.NeedsGrading = manual;
+        await Db.SaveChangesAsync();
+
+        var me = await Db.Users.Where(u => u.Id == UserId).Select(u => u.DisplayName).FirstAsync();
+        await Notifications.AddAsync(Group!.OwnerId, NotificationTypes.WorkSubmitted, name: me, groupId: Group.Id, url: CourseUrl);
+        return a.Id;
+    }
+}
