@@ -1,0 +1,53 @@
+@page "/dev/pay/{PaymentId:int}"
+@attribute [Authorize(Policy = "Student")]
+@inject PaymentService PaySvc
+@inject AppDbContext Db
+@inject UserManager<AppUser> Users
+@inject NavigationManager Nav
+@inject IWebHostEnvironment Env
+@using Microsoft.EntityFrameworkCore
+
+@if (Env.IsDevelopment() && payment is not null)
+{
+    <div class="form-card">
+        <div class="alert alert-warning">@L["dev.pay.note"]</div>
+        <h1 class="h4">@payment.Group!.Name</h1>
+        <p class="fs-4">@Money.Format(payment.GrossMinor, payment.Currency)</p>
+        <form method="post" @formname="dev-pay" @onsubmit="Submit">
+            <AntiforgeryToken />
+            <button type="submit" name="result" value="paid" class="btn btn-success w-100 mb-2">@L["dev.pay.paid"]</button>
+            <button type="submit" name="result" value="failed" class="btn btn-outline-danger w-100">@L["dev.pay.failed"]</button>
+        </form>
+    </div>
+}
+else
+{
+    <div class="form-card"><h1 class="h4">@L["join.notfound"]</h1></div>
+}
+
+@code {
+    [Parameter] public int PaymentId { get; set; }
+    [SupplyParameterFromQuery(Name = "returnUrl")] public string? ReturnUrl { get; set; }
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+
+    private Payment? payment;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var userId = Users.GetUserId(Http.User);
+        payment = await Db.Payments.Include(p => p.Group)
+            .FirstOrDefaultAsync(p => p.Id == PaymentId && p.StudentId == userId && p.Status == PaymentStatus.Pending);
+    }
+
+    private async Task Submit()
+    {
+        if (!Env.IsDevelopment() || payment is null) return;
+        var result = Http.Request.Form["result"].ToString();
+        if (result == "paid") await PaySvc.MarkPaidAsync(payment.Id, "sandbox-" + payment.Id);
+        else await PaySvc.MarkFailedAsync(payment.Id);
+
+        var back = !string.IsNullOrEmpty(ReturnUrl) && ReturnUrl.StartsWith('/') && !ReturnUrl.StartsWith("//")
+            ? ReturnUrl : "/groups";
+        Nav.NavigateTo(back);
+    }
+}

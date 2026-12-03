@@ -15,6 +15,19 @@ public enum GroupMemberStatus
     Removed = 4
 }
 
+public enum GroupPriceType
+{
+    Free = 1,
+    Subscription = 2,
+    OneTime = 3
+}
+
+public enum BillingPeriod
+{
+    Monthly = 1,
+    Annual = 2
+}
+
 /// <summary>A teacher's community. More settings (cover, privacy, pricing) arrive with the group screens.</summary>
 public class Group
 {
@@ -25,7 +38,26 @@ public class Group
     public string OwnerId { get; set; } = "";
     public AppUser? Owner { get; set; }
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+
+    /// <summary>When true, new members of a free group wait for the Teacher or Assistant to accept them.</summary>
+    public bool RequiresApproval { get; set; }
+    public GroupPriceType PriceType { get; set; } = GroupPriceType.Free;
+    public long PriceMinor { get; set; }
+    public BillingPeriod BillingPeriod { get; set; } = BillingPeriod.Monthly;
+    public string Currency { get; set; } = "EGP";
+
     public List<GroupMember> Members { get; set; } = [];
+    public List<JoinQuestion> JoinQuestions { get; set; } = [];
+}
+
+/// <summary>A question the student answers before joining (at most 3 per group).</summary>
+public class JoinQuestion
+{
+    public int Id { get; set; }
+    public int GroupId { get; set; }
+    public Group? Group { get; set; }
+    public string Text { get; set; } = "";
+    public int SortOrder { get; set; }
 }
 
 /// <summary>The group role lives here, not on AppUser.</summary>
@@ -39,4 +71,7 @@ public class GroupMember
     public GroupRole Role { get; set; }
     public GroupMemberStatus Status { get; set; } = GroupMemberStatus.Active;
     public DateTime JoinedUtc { get; set; } = DateTime.UtcNow;
+
+    /// <summary>JSON object of question text to answer, filled at joining.</summary>
+    public string? AnswersJson { get; set; }
 }
