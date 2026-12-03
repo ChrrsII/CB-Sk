@@ -87,6 +87,9 @@ public class Course
     public long PriceMinor { get; set; }
     public DateTime? UnlockUtc { get; set; }
     public int SortOrder { get; set; }
+
+    /// <summary>Students see only published courses.</summary>
+    public bool IsPublished { get; set; } = true;
 }
 
 public enum EventRecurrence

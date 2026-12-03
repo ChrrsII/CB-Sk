@@ -1,0 +1,101 @@
+@page "/g/{Slug}/classroom/{CourseId:int}/grades"
+@attribute [Authorize]
+@inherits CoursePageBase
+@inject WorkService Work
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["course.tab.grades"]</PageTitle>
+
+@if (Group is not null && Course is not null)
+{
+    <GroupHeader Group="Group" Active="/classroom" />
+    <p><a href="@($"/g/{Slug}/classroom")">← @L["course.back"]</a></p>
+    <h2 class="h4">@Course.Title</h2>
+    <CourseTabs Slug="@Slug" CourseId="CourseId" Active="grades" />
+
+    <h3 class="h5">@L["grades.mine"]</h3>
+    @if (rows.Count == 0)
+    {
+        <p class="text-muted">@L["work.empty"]</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead><tr><th>@L["work.title"]</th><th>@L["work.type"]</th><th>@L["pay.status"]</th><th>@L["work.score"]</th></tr></thead>
+                <tbody>
+                    @foreach (var r in rows)
+                    {
+                        <tr>
+                            <td>@r.Item.Title</td>
+                            <td>@L["work.type." + r.Item.Type]</td>
+                            <td>@L["work.status." + r.Status]</td>
+                            <td>@(r.Score is null ? "—" : $"{r.Score:0.##} / {r.Max:0.##}")</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr class="fw-bold">
+                        <td colspan="3">@L["grades.total"]</td>
+                        <td>@($"{earned:0.##} / {possible:0.##}")</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        <div class="form-text mb-4">@L["grades.total.note"]</div>
+    }
+
+    <h3 class="h5">@L["reports.title"]</h3>
+    @if (reports.Count == 0)
+    {
+        <p class="text-muted">@L["reports.empty"]</p>
+    }
+    else
+    {
+        <ul class="list-group mb-3">
+            @foreach (var r in reports)
+            {
+                <li class="list-group-item @(open?.Id == r.Id ? "active" : "")">
+                    <a class="@(open?.Id == r.Id ? "text-white" : "")" href="@($"{CourseUrl}/grades?report={r.Id}")">@L["reports.week_of"] @r.WeekStart.ToString("yyyy-MM-dd")</a>
+                </li>
+            }
+        </ul>
+        @if (open is not null)
+        {
+            <div class="card"><div class="card-body">
+                <h4 class="h6">@L["reports.week_of"] @open.WeekStart.ToString("yyyy-MM-dd")</h4>
+                <div style="white-space: pre-wrap">@open.Summary</div>
+                @if (!string.IsNullOrWhiteSpace(open.TeacherNote))
+                {
+                    <hr />
+                    <div class="small text-muted">@L["reports.note"]</div>
+                    <div style="white-space: pre-wrap">@open.TeacherNote</div>
+                }
+            </div></div>
+        }
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "report")] private int? reportId { get; set; }
+
+    private List<WorkRow> rows = [];
+    private List<WeeklyReport> reports = [];
+    private WeeklyReport? open;
+    private decimal earned, possible;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadCourseAsync(studentOnly: true)) return;
+        rows = await Work.GetRowsAsync(CourseId, UserId);
+
+        // Raw scores only: points earned out of points possible, counting graded items.
+        var graded = rows.Where(r => r.Score is not null).ToList();
+        earned = graded.Sum(r => r.Score!.Value);
+        possible = graded.Sum(r => r.Max);
+
+        reports = await Db.WeeklyReports.Where(r => r.CourseId == CourseId && r.StudentId == UserId && r.Status == ReportStatus.Sent)
+            .OrderByDescending(r => r.WeekStart).ToListAsync();
+        open = reports.FirstOrDefault(r => r.Id == reportId);
+    }
+}

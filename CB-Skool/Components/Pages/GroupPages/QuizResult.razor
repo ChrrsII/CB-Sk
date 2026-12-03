@@ -1,0 +1,97 @@
+@page "/g/{Slug}/classroom/{CourseId:int}/work/quiz/{ItemId:int}/result/{AttemptId:int}"
+@attribute [Authorize]
+@inherits CoursePageBase
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["quiz.result"]</PageTitle>
+
+@if (Group is not null && Course is not null && item is not null && attempt is not null)
+{
+    <GroupHeader Group="Group" Active="/classroom" />
+    <p><a href="@($"{CourseUrl}/work")">← @L["course.tab.work"]</a></p>
+
+    <div class="form-card" style="max-width: 800px">
+        <h2 class="h4">@item.Title</h2>
+
+        @if (attempt.NeedsGrading)
+        {
+            <div class="alert alert-info">
+                <div class="fw-bold">@L["quiz.waiting"]</div>
+                <div>@L["quiz.partial"]: @($"{attempt.Score:0.##} / {max:0.##}")</div>
+            </div>
+        }
+        else
+        {
+            <div class="alert alert-success">
+                <div class="fs-4 fw-bold">@($"{attempt.Score:0.##} / {max:0.##}")</div>
+                @if (item.PassMark is not null)
+                {
+                    <div>@(attempt.Score >= item.PassMark ? L["quiz.passed"] : L["quiz.not_passed"]) (@L["quiz.passmark"]: @item.PassMark.Value.ToString("0.##"))</div>
+                }
+            </div>
+        }
+
+        @foreach (var q in questions)
+        {
+            var row = answers.FirstOrDefault(a => a.QuestionId == q.Id);
+            var manual = QuizRules.IsManual(q.Type);
+            <div class="border rounded p-2 mb-2">
+                <div class="fw-bold">@(questions.IndexOf(q) + 1). @q.Text</div>
+                @if (manual && row?.Points is null)
+                {
+                    <div class="small text-muted">@L["quiz.waiting_one"]</div>
+                }
+                else if (!manual || item.ShowAnswers)
+                {
+                    <div class="small">@L["quiz.points"]: @($"{row?.Points ?? 0:0.##} / {q.Points:0.##}")</div>
+                }
+                @if (item.ShowAnswers)
+                {
+                    <div class="small">@L["quiz.your_answer"]: @Show(q, row?.Answer)</div>
+                    @if (!manual)
+                    {
+                        <div class="small text-success">@L["quiz.right_answer"]: @Show(q, q.CorrectAnswer)</div>
+                    }
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int ItemId { get; set; }
+    [Parameter] public int AttemptId { get; set; }
+
+    private WorkItem? item;
+    private QuizAttempt? attempt;
+    private List<QuizQuestion> questions = [];
+    private List<AttemptAnswer> answers = [];
+    private decimal max;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadCourseAsync(studentOnly: true)) return;
+        item = await Db.WorkItems.FirstOrDefaultAsync(w => w.Id == ItemId && w.CourseId == CourseId && w.Type == WorkType.Quiz);
+        attempt = await Db.QuizAttempts.FirstOrDefaultAsync(a => a.Id == AttemptId && a.WorkItemId == ItemId && a.StudentId == UserId && a.SubmittedUtc != null);
+        if (item is null || attempt is null) { Nav.NavigateTo($"{CourseUrl}/work"); return; }
+
+        questions = await Db.QuizQuestions.Where(q => q.WorkItemId == ItemId).OrderBy(q => q.SortOrder).ThenBy(q => q.Id).ToListAsync();
+        answers = await Db.AttemptAnswers.Where(a => a.AttemptId == AttemptId).ToListAsync();
+        max = questions.Sum(q => q.Points);
+    }
+
+    /// <summary>Turns a stored answer ("1", "0,2", "true") into readable text.</summary>
+    private string Show(QuizQuestion q, string? answer)
+    {
+        if (string.IsNullOrWhiteSpace(answer)) return "—";
+        if (q.Type == QuestionType.TrueFalse) return answer.Trim().ToLowerInvariant() == "true" ? L["quiz.true"] : L["quiz.false"];
+        if (q.Type is QuestionType.MultipleChoice or QuestionType.MultiSelect)
+        {
+            var options = QuizRules.Options(q);
+            var names = answer.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(x => int.TryParse(x, out var i) && i >= 0 && i < options.Count ? options[i] : x);
+            return string.Join("، ", names);
+        }
+        return answer;
+    }
+}

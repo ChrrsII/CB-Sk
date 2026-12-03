@@ -1,0 +1,178 @@
+@page "/g/{Slug}/classroom/{CourseId:int}/lesson/{LessonId:int}"
+@attribute [Authorize]
+@inherits CoursePageBase
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@(lesson?.Title ?? L["brand"])</PageTitle>
+
+@if (Group is not null && Course is not null && lesson is not null)
+{
+    <GroupHeader Group="Group" Active="/classroom" />
+    <p><a href="@CourseUrl">← @Course.Title</a></p>
+
+    @if (lockedUntil is not null)
+    {
+        <div class="alert alert-warning">🔒 @L["course.opens"] @Local(lockedUntil.Value).ToString("yyyy-MM-dd")</div>
+    }
+    else
+    {
+        <form method="post" @formname="lesson" @onsubmit="Act">
+            <AntiforgeryToken />
+            @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
+
+            <h2 class="h4">@lesson.Title</h2>
+
+            @if (Embed is not null)
+            {
+                <div class="ratio ratio-16x9 mb-3"><iframe src="@Embed" title="@lesson.Title" allowfullscreen loading="lazy" referrerpolicy="no-referrer"></iframe></div>
+            }
+            else if (IsHttpUrl(lesson.VideoUrl) && lesson.VideoUrl!.Split('?')[0].EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+            {
+                <video class="w-100 mb-3" controls preload="metadata" src="@lesson.VideoUrl"></video>
+            }
+            else if (IsHttpUrl(lesson.VideoUrl))
+            {
+                <p><a href="@lesson.VideoUrl" target="_blank" rel="noopener noreferrer">▶ @L["lesson.video"]</a></p>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(lesson.Body)) { <div class="mb-3" style="white-space: pre-wrap">@lesson.Body</div> }
+
+            @if (files.Count > 0)
+            {
+                <h3 class="h6">@L["lesson.files"]</h3>
+                <ul>
+                    @foreach (var f in files)
+                    {
+                        <li><a href="@f.Url" target="_blank" rel="noopener noreferrer">@f.Title</a></li>
+                    }
+                </ul>
+            }
+
+            <div class="d-flex flex-wrap gap-2 align-items-center my-3">
+                @if (prev is not null) { <a class="btn btn-outline-secondary" href="@($"{CourseUrl}/lesson/{prev.Id}")">‹ @L["lesson.prev"]</a> }
+                @if (!IsStaff)
+                {
+                    <button type="submit" name="do" value="complete" class="btn @(completed ? "btn-success" : "btn-outline-success")">
+                        @(completed ? "✓ " + L["lesson.completed"] : L["lesson.complete"])
+                    </button>
+                }
+                @if (next is not null) { <a class="btn btn-outline-secondary" href="@($"{CourseUrl}/lesson/{next.Id}")">@L["lesson.next"] ›</a> }
+            </div>
+
+            <h3 class="h5">@L.Format("post.comments", comments.Count)</h3>
+            @foreach (var c in comments)
+            {
+                <div class="border rounded p-2 mb-2">
+                    <div class="small text-muted">
+                        <a class="text-reset" href="@($"/u/{c.AuthorId}")">@c.Author!.DisplayName</a> · @Local(c.CreatedUtc).ToString("yyyy-MM-dd HH:mm")
+                        @if (c.AuthorId == Group.OwnerId) { <span class="badge text-bg-primary">@L["role.teacher"]</span> }
+                    </div>
+                    <div style="white-space: pre-wrap">@c.Body</div>
+                    @if (c.AuthorId == UserId || IsStaff)
+                    {
+                        <button type="submit" name="do" value="@("del:" + c.Id)" class="btn btn-link btn-sm text-danger p-0">@L["act.delete"]</button>
+                    }
+                </div>
+            }
+            <textarea name="comment" class="form-control mb-2" rows="2" maxlength="2000" placeholder="@L["lesson.ask"]"></textarea>
+            <button type="submit" name="do" value="comment" class="btn btn-primary">@L["comment.send"]</button>
+        </form>
+    }
+}
+
+@code {
+    [Parameter] public int LessonId { get; set; }
+
+    private Lesson? lesson, prev, next;
+    private DateTime? lockedUntil;
+    private bool completed;
+    private List<(string Title, string Url)> files = [];
+    private List<LessonComment> comments = [];
+    private string? error;
+
+    private string? Embed
+    {
+        get
+        {
+            if (!IsHttpUrl(lesson?.VideoUrl)) return null;
+            var u = new Uri(lesson!.VideoUrl!);
+            var host = u.Host.ToLowerInvariant();
+            if (host == "youtu.be") return "https://www.youtube-nocookie.com/embed/" + u.AbsolutePath.Trim('/');
+            if (host is "youtube.com" or "www.youtube.com")
+            {
+                var v = System.Web.HttpUtility.ParseQueryString(u.Query)["v"];
+                return string.IsNullOrEmpty(v) ? null : "https://www.youtube-nocookie.com/embed/" + Uri.EscapeDataString(v);
+            }
+            if ((host is "vimeo.com" or "www.vimeo.com") && long.TryParse(u.AbsolutePath.Trim('/'), out var id))
+                return "https://player.vimeo.com/video/" + id;
+            return null;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadCourseAsync()) return;
+        await LoadAsync();
+        if (lesson is null) Nav.NavigateTo(CourseUrl);
+    }
+
+    private async Task LoadAsync()
+    {
+        lesson = await Db.Lessons.FirstOrDefaultAsync(l => l.Id == LessonId && l.CourseId == CourseId && (IsStaff || l.IsPublished));
+        if (lesson is null) return;
+
+        var module = lesson.ModuleId is null ? null : await Db.CourseModules.FirstOrDefaultAsync(m => m.Id == lesson.ModuleId);
+        var opens = Me is null ? null : CourseRules.LessonOpensUtc(lesson, module, Me.JoinedUtc);
+        lockedUntil = !IsStaff && opens is not null && opens > DateTime.UtcNow ? opens : null;
+
+        files = ParseLinks(lesson.FilesText);
+        completed = await Db.LessonCompletions.AnyAsync(c => c.LessonId == lesson.Id && c.UserId == UserId);
+        comments = await Db.LessonComments.Include(c => c.Author).Where(c => c.LessonId == lesson.Id).OrderBy(c => c.CreatedUtc).ToListAsync();
+
+        // Previous and next follow the course order: module order first, then lesson order.
+        var order = await Db.Lessons.Where(l => l.CourseId == CourseId && (IsStaff || l.IsPublished))
+            .OrderBy(l => l.Module == null ? int.MaxValue : l.Module.SortOrder).ThenBy(l => l.SortOrder).ThenBy(l => l.Id).ToListAsync();
+        var at = order.FindIndex(l => l.Id == lesson.Id);
+        prev = at > 0 ? order[at - 1] : null;
+        next = at >= 0 && at < order.Count - 1 ? order[at + 1] : null;
+    }
+
+    private async Task Act()
+    {
+        if (lesson is null || lockedUntil is not null) return;
+        var act = Posted("do") ?? "";
+        var i = act.IndexOf(':');
+        var (verb, arg) = i >= 0 ? (act[..i], act[(i + 1)..]) : (act, "");
+
+        if (verb == "complete" && !IsStaff)
+        {
+            var row = await Db.LessonCompletions.FirstOrDefaultAsync(c => c.LessonId == lesson.Id && c.UserId == UserId);
+            if (row is null) Db.LessonCompletions.Add(new LessonCompletion { LessonId = lesson.Id, UserId = UserId });
+            else Db.LessonCompletions.Remove(row);
+            await Db.SaveChangesAsync();
+            Reload();
+            return;
+        }
+        if (verb == "comment")
+        {
+            var body = Posted("comment")?.Trim() ?? "";
+            if (body.Length == 0) { error = "err.comment_empty"; await LoadAsync(); return; }
+            Db.LessonComments.Add(new LessonComment { LessonId = lesson.Id, AuthorId = UserId, Body = Cut(body, 2000) });
+            await Db.SaveChangesAsync();
+            Reload();
+            return;
+        }
+        if (verb == "del" && int.TryParse(arg, out var id))
+        {
+            var c = await Db.LessonComments.FirstOrDefaultAsync(x => x.Id == id && x.LessonId == lesson.Id);
+            if (c is not null && (c.AuthorId == UserId || IsStaff))
+            {
+                Db.LessonComments.Remove(c);
+                await Db.SaveChangesAsync();
+                Reload();
+                return;
+            }
+        }
+        await LoadAsync();
+    }
+}

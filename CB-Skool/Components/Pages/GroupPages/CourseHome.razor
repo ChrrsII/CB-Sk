@@ -1,0 +1,119 @@
+@page "/g/{Slug}/classroom/{CourseId:int}"
+@attribute [Authorize]
+@inherits CoursePageBase
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@(Course?.Title ?? L["brand"])</PageTitle>
+
+@if (Group is not null && Course is not null)
+{
+    <GroupHeader Group="Group" Active="/classroom" />
+    <p><a href="@($"/g/{Slug}/classroom")">← @L["course.back"]</a></p>
+    <h2 class="h4">@Course.Title</h2>
+    @if (!string.IsNullOrWhiteSpace(Course.Description)) { <p class="text-muted">@Course.Description</p> }
+
+    @if (!HasAccess)
+    {
+        <div class="alert alert-warning">
+            <div class="fw-bold">🔒 @L["course.locked"]</div>
+            @switch (Course.Access)
+            {
+                case CourseAccess.BuyNow:
+                    <p class="mb-2">@L["course.lock.buy"] · @Money.Format(Course.PriceMinor, Group.Currency)</p>
+                    @if (Me?.Role == GroupRole.Student)
+                    {
+                        <a class="btn btn-primary" href="@($"{CourseUrl}/buy")">@L["course.buy"]</a>
+                    }
+                    break;
+                case CourseAccess.TimeUnlock:
+                    <p class="mb-0">@(Course.UnlockUtc is null ? L["course.lock.time"] : L["course.lock.time_at"] + " " + Local(Course.UnlockUtc.Value).ToString("yyyy-MM-dd HH:mm"))</p>
+                    break;
+                default:
+                    <p class="mb-0">@L["course.lock.private"]</p>
+                    break;
+            }
+        </div>
+    }
+    else
+    {
+        @if (!Course.IsPublished) { <div class="alert alert-secondary">@L["course.draft"]</div> }
+        <CourseTabs Slug="@Slug" CourseId="CourseId" Active="lessons" />
+
+        @if (!IsStaff)
+        {
+            <div class="mb-3">
+                <div class="small text-muted">@L["course.progress"]: @doneCount / @totalCount</div>
+                <div class="progress" role="progressbar" style="height: 8px"><div class="progress-bar" style="width: @(totalCount == 0 ? 0 : doneCount * 100 / totalCount)%"></div></div>
+            </div>
+        }
+
+        @if (lessons.Count == 0)
+        {
+            <p class="text-muted">@L["course.nolessons"]</p>
+        }
+        @foreach (var section in Sections())
+        {
+            <div class="card mb-3">
+                <div class="card-header fw-bold">@(section.Module?.Title ?? L["course.module.general"])</div>
+                <ul class="list-group list-group-flush">
+                    @foreach (var l in section.Lessons)
+                    {
+                        var opens = OpensAt(l);
+                        var locked = !IsStaff && opens is not null && opens > DateTime.UtcNow;
+                        <li class="list-group-item d-flex justify-content-between align-items-center">
+                            <span>
+                                @if (done.Contains(l.Id)) { <span class="text-success me-1">✓</span> }
+                                else if (locked) { <span class="me-1">🔒</span> }
+                                @if (locked) { <span class="text-muted">@l.Title</span> }
+                                else { <a href="@($"{CourseUrl}/lesson/{l.Id}")">@l.Title</a> }
+                                @if (!l.IsPublished) { <span class="badge text-bg-secondary ms-1">@L["course.draft"]</span> }
+                            </span>
+                            @if (locked)
+                            {
+                                <span class="small text-muted">@L["course.opens"] @Local(opens!.Value).ToString("yyyy-MM-dd")</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+    }
+}
+
+@code {
+    private sealed record Section(CourseModule? Module, List<Lesson> Lessons);
+
+    private List<Lesson> lessons = [];
+    private List<CourseModule> modules = [];
+    private HashSet<int> done = [];
+    private int doneCount, totalCount;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadCourseAsync(requireAccess: false)) return;
+        if (!HasAccess) return;
+
+        modules = await Db.CourseModules.Where(m => m.CourseId == CourseId).OrderBy(m => m.SortOrder).ThenBy(m => m.Id).ToListAsync();
+        lessons = await Db.Lessons.Where(l => l.CourseId == CourseId && (IsStaff || l.IsPublished))
+            .OrderBy(l => l.SortOrder).ThenBy(l => l.Id).ToListAsync();
+        done = (await Db.LessonCompletions.Where(c => c.UserId == UserId && c.Lesson!.CourseId == CourseId)
+            .Select(c => c.LessonId).ToListAsync()).ToHashSet();
+        var published = lessons.Where(l => l.IsPublished).ToList();
+        totalCount = published.Count;
+        doneCount = published.Count(l => done.Contains(l.Id));
+    }
+
+    private DateTime? OpensAt(Lesson l) =>
+        Me is null ? null : CourseRules.LessonOpensUtc(l, modules.FirstOrDefault(m => m.Id == l.ModuleId), Me.JoinedUtc);
+
+    private IEnumerable<Section> Sections()
+    {
+        foreach (var m in modules)
+        {
+            var inModule = lessons.Where(l => l.ModuleId == m.Id).ToList();
+            if (inModule.Count > 0 || IsStaff) yield return new Section(m, inModule);
+        }
+        var loose = lessons.Where(l => l.ModuleId is null || modules.All(m => m.Id != l.ModuleId)).ToList();
+        if (loose.Count > 0) yield return new Section(null, loose);
+    }
+}

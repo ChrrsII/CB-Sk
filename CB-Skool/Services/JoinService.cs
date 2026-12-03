@@ -102,6 +102,29 @@ public class PaymentService(AppDbContext db, PaymentProviderRegistry providers, 
         return payment;
     }
 
+    /// <summary>Creates a pending payment for a Buy now course. The student must already be a member of the group.</summary>
+    public async Task<Payment?> CreateCoursePendingAsync(AppUser student, Course course, Group group, string method)
+    {
+        var provider = providers.Find(method);
+        if (provider is null || course.Access != CourseAccess.BuyNow || course.PriceMinor <= 0) return null;
+
+        var payment = new Payment
+        {
+            StudentId = student.Id,
+            GroupId = group.Id,
+            CourseId = course.Id,
+            Provider = provider.Id,
+            Method = method,
+            GrossMinor = course.PriceMinor,
+            FeeMinor = Money.Fee(course.PriceMinor),
+            Currency = group.Currency,
+            Status = PaymentStatus.Pending
+        };
+        db.Payments.Add(payment);
+        await db.SaveChangesAsync();
+        return payment;
+    }
+
     public Task<string> StartCheckoutAsync(Payment payment, string returnUrl) =>
         providers.Find(payment.Method)!.StartCheckoutAsync(payment, returnUrl);
 
@@ -115,6 +138,19 @@ public class PaymentService(AppDbContext db, PaymentProviderRegistry providers, 
         payment.PaidUtc = DateTime.UtcNow;
         if (providerRef is not null) payment.ProviderRef = providerRef;
         var group = payment.Group!;
+
+        if (payment.CourseId is not null)
+        {
+            // A course purchase: the student keeps their group role and gets the course.
+            if (!await db.CoursePurchases.AnyAsync(c => c.CourseId == payment.CourseId && c.StudentId == payment.StudentId))
+                db.CoursePurchases.Add(new CoursePurchase { CourseId = payment.CourseId.Value, StudentId = payment.StudentId, PaymentId = payment.Id });
+            await db.SaveChangesAsync();
+
+            var buyer = await db.Users.Where(u => u.Id == payment.StudentId).Select(u => u.DisplayName).FirstAsync();
+            await notifications.AddAsync(payment.StudentId, NotificationTypes.PaymentReceived, name: group.Name, groupId: group.Id, url: "/settings/payments");
+            await notifications.AddAsync(group.OwnerId, NotificationTypes.PaymentReceived, name: buyer, groupId: group.Id, url: "/groups");
+            return;
+        }
 
         if (group.PriceType == GroupPriceType.Subscription)
         {
@@ -148,6 +184,7 @@ public class PaymentService(AppDbContext db, PaymentProviderRegistry providers, 
         payment.Status = PaymentStatus.Failed;
         await db.SaveChangesAsync();
         await notifications.AddAsync(payment.StudentId, NotificationTypes.PaymentFailed, name: payment.Group!.Name,
-            groupId: payment.GroupId, url: $"/g/{payment.Group.Slug}/join");
+            groupId: payment.GroupId,
+            url: payment.CourseId is null ? $"/g/{payment.Group.Slug}/join" : $"/g/{payment.Group.Slug}/classroom/{payment.CourseId}");
     }
 }

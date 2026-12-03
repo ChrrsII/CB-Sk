@@ -16,6 +16,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<PostComment> PostComments => Set<PostComment>();
     public DbSet<PostReport> PostReports => Set<PostReport>();
     public DbSet<Course> Courses => Set<Course>();
+    public DbSet<CourseModule> CourseModules => Set<CourseModule>();
+    public DbSet<Lesson> Lessons => Set<Lesson>();
+    public DbSet<LessonCompletion> LessonCompletions => Set<LessonCompletion>();
+    public DbSet<LessonComment> LessonComments => Set<LessonComment>();
+    public DbSet<WorkItem> WorkItems => Set<WorkItem>();
+    public DbSet<WorkSubmission> WorkSubmissions => Set<WorkSubmission>();
+    public DbSet<QuizQuestion> QuizQuestions => Set<QuizQuestion>();
+    public DbSet<QuizAttempt> QuizAttempts => Set<QuizAttempt>();
+    public DbSet<AttemptAnswer> AttemptAnswers => Set<AttemptAnswer>();
+    public DbSet<WeeklyReport> WeeklyReports => Set<WeeklyReport>();
+    public DbSet<CoursePurchase> CoursePurchases => Set<CoursePurchase>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
     public DbSet<EventRsvp> EventRsvps => Set<EventRsvp>();
     public DbSet<NotificationSetting> NotificationSettings => Set<NotificationSetting>();
@@ -125,6 +136,99 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(x => x.Description).HasMaxLength(500);
             e.Property(x => x.CoverUrl).HasMaxLength(500);
             e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<CourseModule>(e =>
+        {
+            e.Property(x => x.Title).HasMaxLength(150);
+            e.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Lesson>(e =>
+        {
+            e.Property(x => x.Title).HasMaxLength(150);
+            e.Property(x => x.VideoUrl).HasMaxLength(500);
+            e.Property(x => x.Body).HasMaxLength(10000);
+            e.Property(x => x.FilesText).HasMaxLength(2000);
+            e.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Module).WithMany().HasForeignKey(x => x.ModuleId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        b.Entity<LessonCompletion>(e =>
+        {
+            e.Property(x => x.UserId).HasMaxLength(450);
+            e.HasIndex(x => new { x.LessonId, x.UserId }).IsUnique();
+            e.HasOne(x => x.Lesson).WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<LessonComment>(e =>
+        {
+            e.Property(x => x.Body).HasMaxLength(2000);
+            e.HasOne(x => x.Lesson).WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Author).WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        b.Entity<WorkItem>(e =>
+        {
+            e.Property(x => x.Title).HasMaxLength(150);
+            e.Property(x => x.Instructions).HasMaxLength(5000);
+            e.Property(x => x.FilesText).HasMaxLength(2000);
+            e.Property(x => x.ExternalUrl).HasMaxLength(500);
+            e.Property(x => x.MaxScore).HasPrecision(8, 2);
+            e.Property(x => x.PassMark).HasPrecision(8, 2);
+            e.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<WorkSubmission>(e =>
+        {
+            e.Property(x => x.StudentId).HasMaxLength(450);
+            e.Property(x => x.Text).HasMaxLength(5000);
+            e.Property(x => x.LinkUrl).HasMaxLength(500);
+            e.Property(x => x.Feedback).HasMaxLength(2000);
+            e.Property(x => x.Score).HasPrecision(8, 2);
+            e.HasIndex(x => new { x.WorkItemId, x.StudentId }).IsUnique();
+            e.HasOne(x => x.WorkItem).WithMany().HasForeignKey(x => x.WorkItemId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<QuizQuestion>(e =>
+        {
+            e.Property(x => x.Text).HasMaxLength(1000);
+            e.Property(x => x.OptionsJson).HasMaxLength(2000);
+            e.Property(x => x.CorrectAnswer).HasMaxLength(100);
+            e.Property(x => x.Points).HasPrecision(8, 2);
+            e.HasOne(x => x.WorkItem).WithMany().HasForeignKey(x => x.WorkItemId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<QuizAttempt>(e =>
+        {
+            e.Property(x => x.StudentId).HasMaxLength(450);
+            e.Property(x => x.Score).HasPrecision(8, 2);
+            e.HasIndex(x => new { x.WorkItemId, x.StudentId });
+            e.HasOne(x => x.WorkItem).WithMany().HasForeignKey(x => x.WorkItemId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<AttemptAnswer>(e =>
+        {
+            e.Property(x => x.Answer).HasMaxLength(5000);
+            e.Property(x => x.Points).HasPrecision(8, 2);
+            e.HasIndex(x => new { x.AttemptId, x.QuestionId }).IsUnique();
+            e.HasOne(x => x.Attempt).WithMany().HasForeignKey(x => x.AttemptId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<WeeklyReport>(e =>
+        {
+            e.Property(x => x.StudentId).HasMaxLength(450);
+            e.Property(x => x.Summary).HasMaxLength(5000);
+            e.Property(x => x.TeacherNote).HasMaxLength(2000);
+            e.HasIndex(x => new { x.CourseId, x.StudentId, x.WeekStart }).IsUnique();
+            e.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<CoursePurchase>(e =>
+        {
+            e.Property(x => x.StudentId).HasMaxLength(450);
+            e.HasIndex(x => new { x.CourseId, x.StudentId }).IsUnique();
+            e.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<CalendarEvent>(e =>

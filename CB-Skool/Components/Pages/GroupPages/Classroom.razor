@@ -74,9 +74,9 @@
                             else if (!IsStaff)
                             {
                                 <div class="progress" role="progressbar" aria-label="@L["course.progress"]" style="height: 8px">
-                                    <div class="progress-bar" style="width: 0%"></div>
+                                    <div class="progress-bar" style="width: @(Percent(c.Id))%"></div>
                                 </div>
-                                <div class="small text-muted mt-1">0%</div>
+                                <div class="small text-muted mt-1">@(Percent(c.Id))%</div>
                             }
                             @if (open)
                             {
@@ -108,16 +108,26 @@
         await LoadAsync();
     }
 
-    private async Task LoadAsync() =>
-        courses = await Db.Courses.Where(c => c.GroupId == Group!.Id).OrderBy(c => c.SortOrder).ThenBy(c => c.Id).ToListAsync();
-
-    /// <summary>Staff open everything. Buy now stays locked until course purchases exist (payment step).</summary>
-    private bool HasAccess(Course c) => IsStaff || c.Access switch
+    private async Task LoadAsync()
     {
-        CourseAccess.Open => true,
-        CourseAccess.TimeUnlock => c.UnlockUtc is not null && c.UnlockUtc <= DateTime.UtcNow,
-        _ => false
-    };
+        courses = await Db.Courses.Where(c => c.GroupId == Group!.Id && (IsStaff || c.IsPublished))
+            .OrderBy(c => c.SortOrder).ThenBy(c => c.Id).ToListAsync();
+        var ids = courses.Select(c => c.Id).ToList();
+        var totals = await Db.Lessons.Where(l => ids.Contains(l.CourseId) && l.IsPublished)
+            .GroupBy(l => l.CourseId).Select(g => new { g.Key, N = g.Count() }).ToListAsync();
+        var done = await Db.LessonCompletions.Where(x => x.UserId == UserId && x.Lesson!.IsPublished && ids.Contains(x.Lesson.CourseId))
+            .GroupBy(x => x.Lesson!.CourseId).Select(g => new { g.Key, N = g.Count() }).ToListAsync();
+        progress = totals.ToDictionary(t => t.Key, t => done.FirstOrDefault(d => d.Key == t.Key) is { } dd ? Math.Min(100, dd.N * 100 / t.N) : 0);
+        purchased = (await Db.CoursePurchases.Where(p => p.StudentId == UserId).Select(p => p.CourseId).ToListAsync()).ToHashSet();
+    }
+
+    /// <summary>Staff open everything. </summary>
+    private bool HasAccess(Course c) => CourseRules.HasAccess(c, IsStaff, purchased.Contains(c.Id));
+
+    private HashSet<int> purchased = [];
+    private Dictionary<int, int> progress = [];
+
+    private int Percent(int courseId) => progress.TryGetValue(courseId, out var p) ? p : 0;
 
     private string LockReason(Course c) => c.Access switch
     {
