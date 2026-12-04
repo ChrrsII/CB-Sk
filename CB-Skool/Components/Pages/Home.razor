@@ -3,23 +3,32 @@
 
 <PageTitle>@L["brand"]</PageTitle>
 
-<section class="text-center py-5">
-    <h1 class="display-5 fw-bold">@L["home.title"]</h1>
+<section class="hero text-center py-5 px-3 mb-4">
+    <span class="badge rounded-pill text-bg-light border mb-3">@L["lp.badge"]</span>
+    <h1 class="display-5 fw-bold mx-auto" style="max-width: 760px">@L["home.title"]</h1>
     <p class="lead text-muted mx-auto" style="max-width: 680px">@L["home.lead"]</p>
     <div class="d-flex justify-content-center gap-2 mt-4 flex-wrap">
         <a class="btn btn-primary btn-lg" href="/register">@L["lp.cta_teacher"]</a>
         <a class="btn btn-outline-primary btn-lg" href="/login">@L["nav.login"]</a>
+    </div>
+    <div class="d-flex justify-content-center gap-4 mt-4 flex-wrap small text-muted">
+        <span><Icon Name="shield" Size="16" /> @L["lp.trust1"]</span>
+        <span><Icon Name="wallet" Size="16" /> @L["lp.trust2"]</span>
+        <span><Icon Name="users" Size="16" /> @L["lp.trust3"]</span>
     </div>
 </section>
 
 <section class="py-4">
     <h2 class="h3 text-center mb-4">@L["lp.how"]</h2>
     <div class="row g-3">
-        @foreach (var (n, key) in new[] { (1, "lp.step1"), (2, "lp.step2"), (3, "lp.step3"), (4, "lp.step4") })
+        @foreach (var (n, key, icon) in new[] { (1, "lp.step1", "users"), (2, "lp.step2", "book"), (3, "lp.step3", "calendar"), (4, "lp.step4", "chart") })
         {
             <div class="col-12 col-md-6 col-lg-3">
-                <div class="card h-100"><div class="card-body">
-                    <div class="fs-2 fw-bold text-primary">@n</div>
+                <div class="card h-100 card-hover"><div class="card-body">
+                    <div class="d-flex align-items-center justify-content-between mb-3">
+                        <span class="feature-icon"><Icon Name="@icon" Size="22" /></span>
+                        <span class="step-no">@n / 4</span>
+                    </div>
                     <h3 class="h6">@L[key + ".t"]</h3>
                     <p class="text-muted small mb-0">@L[key + ".d"]</p>
                 </div></div>
@@ -31,10 +40,11 @@
 <section class="py-4">
     <h2 class="h3 text-center mb-4">@L["lp.who"]</h2>
     <div class="row g-3">
-        @foreach (var key in new[] { "lp.teacher", "lp.student", "lp.parent" })
+        @foreach (var (key, icon) in new[] { ("lp.teacher", "graduation"), ("lp.student", "book"), ("lp.parent", "shield") })
         {
             <div class="col-12 col-md-4">
-                <div class="card h-100"><div class="card-body">
+                <div class="card h-100 card-hover"><div class="card-body">
+                    <span class="feature-icon mb-3"><Icon Name="@icon" Size="22" /></span>
                     <h3 class="h5">@L[key + ".t"]</h3>
                     <p class="text-muted mb-0">@L[key + ".d"]</p>
                 </div></div>
@@ -44,10 +54,10 @@
 </section>
 
 <section class="py-4">
-    <div class="card bg-light border-0"><div class="card-body text-center py-4">
-        <h2 class="h4">@L["lp.price_t"]</h2>
-        <p class="mb-3 mx-auto" style="max-width: 640px">@L["lp.price_d"]</p>
-        <a class="btn btn-primary" href="/register">@L["nav.register"]</a>
+    <div class="card border-0 text-center" style="background: var(--cb-primary); color: #fff"><div class="card-body py-5">
+        <h2 class="h3" style="color: #fff">@L["lp.price_t"]</h2>
+        <p class="mb-4 mx-auto" style="max-width: 640px; opacity: .92">@L["lp.price_d"]</p>
+        <a class="btn btn-light btn-lg" href="/register">@L["lp.cta_teacher"]</a>
     </div></div>
 </section>
 

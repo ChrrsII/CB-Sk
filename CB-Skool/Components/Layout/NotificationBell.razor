@@ -6,15 +6,15 @@
 @inject AuthenticationStateProvider AuthProvider
 @using Microsoft.EntityFrameworkCore
 
-<a class="position-relative text-decoration-none" href="/chat" title="@L["nav.chat"]">
-    💬
+<a class="icon-link position-relative" href="/chat" title="@L["nav.chat"]" aria-label="@L["nav.chat"]">
+    <Icon Name="chat" Size="22" />
     @if (chatUnread > 0)
     {
         <span class="badge rounded-pill text-bg-danger bell-badge">@chatUnread</span>
     }
 </a>
-<a class="position-relative text-decoration-none" href="/notifications" title="@L["nav.notifications"]">
-    🔔
+<a class="icon-link position-relative" href="/notifications" title="@L["nav.notifications"]" aria-label="@L["nav.notifications"]">
+    <Icon Name="bell" Size="22" />
     @if (notifUnread > 0)
     {
         <span class="badge rounded-pill text-bg-danger bell-badge">@notifUnread</span>
