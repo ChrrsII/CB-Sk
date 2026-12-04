@@ -29,6 +29,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<CoursePurchase> CoursePurchases => Set<CoursePurchase>();
     public DbSet<PayoutRequest> PayoutRequests => Set<PayoutRequest>();
     public DbSet<ProviderSetting> ProviderSettings => Set<ProviderSetting>();
+    public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<WebhookFailure> WebhookFailures => Set<WebhookFailure>();
     public DbSet<CourseReportSetting> CourseReportSettings => Set<CourseReportSetting>();
     public DbSet<EventAttendance> EventAttendances => Set<EventAttendance>();
@@ -244,6 +245,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(x => x.ApiKeyProtected).HasMaxLength(1000);
             e.Property(x => x.SecretKeyProtected).HasMaxLength(1000);
             e.HasIndex(x => x.MethodId).IsUnique();
+        });
+
+        b.Entity<Attachment>(e =>
+        {
+            e.Property(x => x.OwnerType).HasMaxLength(20);
+            e.Property(x => x.UploaderId).HasMaxLength(450);
+            e.Property(x => x.FileName).HasMaxLength(255);
+            e.Property(x => x.StoredName).HasMaxLength(80);
+            e.Property(x => x.ContentType).HasMaxLength(100);
+            e.HasIndex(x => new { x.OwnerType, x.OwnerId });
         });
 
         b.Entity<WebhookFailure>(e =>

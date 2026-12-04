@@ -11,7 +11,7 @@
     <p><a href="@($"{CourseUrl}/edit")">← @L["t1.title"]</a> · <a href="@($"{CourseUrl}/lesson/{lesson.Id}")">@L["t2.preview"]</a></p>
     <h2 class="h4">@L["t2.title"]</h2>
 
-    <form method="post" @formname="lesson-editor" @onsubmit="Act" class="form-card" style="max-width: 800px">
+    <form method="post" @formname="lesson-editor" @onsubmit="Act" enctype="multipart/form-data" class="form-card" style="max-width: 800px">
         <AntiforgeryToken />
         @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
         @if (saved) { <div class="alert alert-success">@L["saved"]</div> }
@@ -23,6 +23,8 @@
             <div class="form-text">@L["t2.video.help"]</div>
         </div>
         <div class="mb-3"><label class="form-label">@L["t2.body"]</label><textarea name="body" class="form-control" rows="8" maxlength="10000">@lesson.Body</textarea></div>
+        <Attachments Items="lessonFiles" IsStaff="true" UserId="@UserId" />
+        <FilePicker />
         <div class="mb-3">
             <label class="form-label">@L["t2.files"]</label>
             <textarea name="files" class="form-control" rows="3" maxlength="2000" dir="ltr">@lesson.FilesText</textarea>
@@ -49,6 +51,7 @@
     [Parameter] public int LessonId { get; set; }
 
     private Lesson? lesson;
+    private List<Attachment> lessonFiles = [];
     private string? error;
     private bool saved;
 
@@ -56,7 +59,8 @@
     {
         if (!await LoadCourseAsync(requireAccess: false, staffOnly: true)) return;
         lesson = await Db.Lessons.FirstOrDefaultAsync(l => l.Id == LessonId && l.CourseId == CourseId);
-        if (lesson is null) Nav.NavigateTo($"{CourseUrl}/edit");
+        if (lesson is null) { Nav.NavigateTo($"{CourseUrl}/edit"); return; }
+        lessonFiles = await Attach.ListAsync("lesson", lesson.Id);
     }
 
     private string ConfirmJs(string key) => "return confirm('" + L[key].Replace("'", "\\'") + "')";
@@ -66,6 +70,7 @@
         if (lesson is null) return;
         if (Posted("do") == "delete")
         {
+            await Attach.DeleteAllAsync("lesson", lesson.Id);
             Db.Lessons.Remove(lesson);
             await Db.SaveChangesAsync();
             Nav.NavigateTo($"{CourseUrl}/edit", forceLoad: true);
@@ -93,6 +98,9 @@
         lesson.DripDays = int.TryParse(Posted("drip"), out var d) && d >= 0 ? d : null;
         lesson.IsPublished = Posted("published") != "0";
         await Db.SaveChangesAsync();
-        saved = true;
+        var fileErrors = await Attach.SaveAsync(Http.Request.Form.Files, Group!.Id, "lesson", lesson.Id, UserId);
+        if (fileErrors.Count > 0) error = fileErrors[0];
+        lessonFiles = await Attach.ListAsync("lesson", lesson.Id);
+        saved = fileErrors.Count == 0;
     }
 }

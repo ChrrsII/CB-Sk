@@ -80,6 +80,10 @@
         {
             <p class="text-muted">@L["course.nolessons"]</p>
         }
+        else if (!IsStaff && NextLesson() is { } nextLesson)
+        {
+            <a class="btn btn-primary mb-3" href="@($"{CourseUrl}/lesson/{nextLesson.Id}")">@(doneCount == 0 ? L["course.start"] : L["course.continue"])</a>
+        }
         @foreach (var section in Sections())
         {
             <div class="card mb-3">
@@ -100,6 +104,10 @@
                             @if (locked)
                             {
                                 <span class="small text-muted">@L["course.opens"] @Local(opens!.Value).ToString("yyyy-MM-dd")</span>
+                            }
+                            else
+                            {
+                                <a class="btn btn-sm btn-outline-primary" href="@($"{CourseUrl}/lesson/{l.Id}")">@L["lesson.view"]</a>
                             }
                         </li>
                     }
@@ -136,6 +144,10 @@
 
     private DateTime? OpensAt(Lesson l) =>
         Me is null ? null : CourseRules.LessonOpensUtc(l, modules.FirstOrDefault(m => m.Id == l.ModuleId), Me.JoinedUtc);
+
+    /// <summary>The first published lesson the student has not finished and that is already open.</summary>
+    private Lesson? NextLesson() => lessons.Where(l => l.IsPublished && !done.Contains(l.Id))
+        .FirstOrDefault(l => OpensAt(l) is not { } o || o <= DateTime.UtcNow);
 
     private IEnumerable<Section> Sections()
     {

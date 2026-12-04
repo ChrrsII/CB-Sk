@@ -1,0 +1,36 @@
+@* Lists the files of one post, lesson, assignment or hand-in. Delete buttons post to /files/{id}/delete, so this must sit inside the page's form. *@
+@if (Items.Count > 0)
+{
+    <div class="mb-3">
+        @foreach (var a in Items)
+        {
+            <div class="d-flex align-items-center gap-2 mb-1">
+                @if (AttachmentService.IsImage(a.FileName))
+                {
+                    <a href="@($"/files/{a.Id}")" target="_blank" rel="noopener"><img src="@($"/files/{a.Id}")" alt="@a.FileName" style="max-height: 120px; max-width: 200px" class="rounded border" /></a>
+                }
+                else
+                {
+                    <span>📎</span>
+                    <a href="@($"/files/{a.Id}")" rel="noopener">@a.FileName</a>
+                }
+                <span class="small text-muted" dir="ltr">@Size(a.SizeBytes)</span>
+                @if (CanDelete(a))
+                {
+                    <button type="submit" formaction="@($"/files/{a.Id}/delete")" formmethod="post" formnovalidate class="btn btn-link btn-sm text-danger p-0">@L["act.delete"]</button>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public List<Attachment> Items { get; set; } = [];
+    /// <summary>Who may delete: staff of the group, or the person who uploaded the file.</summary>
+    [Parameter] public bool IsStaff { get; set; }
+    [Parameter] public string? UserId { get; set; }
+
+    private bool CanDelete(Attachment a) => IsStaff || (UserId is not null && a.UploaderId == UserId);
+
+    private static string Size(long b) => b < 1024 * 1024 ? $"{Math.Max(1, b / 1024)} KB" : $"{b / 1024d / 1024d:0.#} MB";
+}

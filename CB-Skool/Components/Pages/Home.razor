@@ -3,14 +3,53 @@
 
 <PageTitle>@L["brand"]</PageTitle>
 
-<div class="text-center py-5">
-    <h1 class="display-6 fw-bold">@L["home.title"]</h1>
-    <p class="lead text-muted mx-auto" style="max-width: 640px">@L["home.lead"]</p>
-    <div class="d-flex justify-content-center gap-2 mt-4">
-        <a class="btn btn-primary btn-lg" href="/register">@L["nav.register"]</a>
+<section class="text-center py-5">
+    <h1 class="display-5 fw-bold">@L["home.title"]</h1>
+    <p class="lead text-muted mx-auto" style="max-width: 680px">@L["home.lead"]</p>
+    <div class="d-flex justify-content-center gap-2 mt-4 flex-wrap">
+        <a class="btn btn-primary btn-lg" href="/register">@L["lp.cta_teacher"]</a>
         <a class="btn btn-outline-primary btn-lg" href="/login">@L["nav.login"]</a>
     </div>
-</div>
+</section>
+
+<section class="py-4">
+    <h2 class="h3 text-center mb-4">@L["lp.how"]</h2>
+    <div class="row g-3">
+        @foreach (var (n, key) in new[] { (1, "lp.step1"), (2, "lp.step2"), (3, "lp.step3"), (4, "lp.step4") })
+        {
+            <div class="col-12 col-md-6 col-lg-3">
+                <div class="card h-100"><div class="card-body">
+                    <div class="fs-2 fw-bold text-primary">@n</div>
+                    <h3 class="h6">@L[key + ".t"]</h3>
+                    <p class="text-muted small mb-0">@L[key + ".d"]</p>
+                </div></div>
+            </div>
+        }
+    </div>
+</section>
+
+<section class="py-4">
+    <h2 class="h3 text-center mb-4">@L["lp.who"]</h2>
+    <div class="row g-3">
+        @foreach (var key in new[] { "lp.teacher", "lp.student", "lp.parent" })
+        {
+            <div class="col-12 col-md-4">
+                <div class="card h-100"><div class="card-body">
+                    <h3 class="h5">@L[key + ".t"]</h3>
+                    <p class="text-muted mb-0">@L[key + ".d"]</p>
+                </div></div>
+            </div>
+        }
+    </div>
+</section>
+
+<section class="py-4">
+    <div class="card bg-light border-0"><div class="card-body text-center py-4">
+        <h2 class="h4">@L["lp.price_t"]</h2>
+        <p class="mb-3 mx-auto" style="max-width: 640px">@L["lp.price_d"]</p>
+        <a class="btn btn-primary" href="/register">@L["nav.register"]</a>
+    </div></div>
+</section>
 
 @code {
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }

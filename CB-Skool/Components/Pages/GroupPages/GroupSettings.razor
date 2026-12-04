@@ -1,0 +1,47 @@
+@page "/g/{Slug}/settings"
+@attribute [Authorize]
+@inherits GroupPageBase
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["gs.title"]</PageTitle>
+
+@if (Group is not null)
+{
+    <GroupHeader Group="Group" Active="/settings" />
+
+    <form method="post" @formname="group-settings" @onsubmit="Save" class="form-card" style="max-width: 640px">
+        <AntiforgeryToken />
+        @if (saved) { <div class="alert alert-success">@L["settings.saved"]</div> }
+
+        <h2 class="h5">@L["gs.who_posts"]</h2>
+        <div class="form-check">
+            <input class="form-check-input" type="radio" name="posts" id="p1" value="everyone" checked="@(Group.PostPermission == PostPermission.Everyone)" />
+            <label class="form-check-label" for="p1">@L["gs.posts.everyone"]</label>
+        </div>
+        <div class="form-check mb-2">
+            <input class="form-check-input" type="radio" name="posts" id="p2" value="staff" checked="@(Group.PostPermission == PostPermission.StaffOnly)" />
+            <label class="form-check-label" for="p2">@L["gs.posts.staff"]</label>
+        </div>
+        <div class="form-text mb-3">@L["gs.comments_note"]</div>
+        <button type="submit" class="btn btn-primary">@L["btn.save"]</button>
+    </form>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "saved")] private string? savedQuery { get; set; }
+    private bool saved => savedQuery == "1";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadGroupAsync()) { if (Group is null) Nav.NavigateTo("/not-found"); return; }
+        if (Group.OwnerId != UserId) Nav.NavigateTo($"/g/{Slug}");
+    }
+
+    private async Task Save()
+    {
+        if (Group is null || Group.OwnerId != UserId) return;
+        Group.PostPermission = Posted("posts") == "staff" ? PostPermission.StaffOnly : PostPermission.Everyone;
+        await Db.SaveChangesAsync();
+        Nav.NavigateTo($"/g/{Slug}/settings?saved=1", forceLoad: true);
+    }
+}

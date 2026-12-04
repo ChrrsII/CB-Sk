@@ -11,7 +11,7 @@
     <GroupHeader Group="Group" Active="" />
     <p><a href="@($"/g/{Slug}")">← @L["post.back"]</a></p>
 
-    <form method="post" @formname="post-view" @onsubmit="Act">
+    <form method="post" @formname="post-view" @onsubmit="Act" enctype="multipart/form-data">
         <AntiforgeryToken />
         @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
         @if (notice is not null) { <div class="alert alert-success">@L[notice]</div> }
@@ -27,6 +27,7 @@
                 </div>
                 <h2 class="h4">@post.Title</h2>
                 <p style="white-space: pre-wrap">@post.Body</p>
+                <Attachments Items="postFiles" IsStaff="IsStaff" UserId="@UserId" />
                 @if (!string.IsNullOrEmpty(post.LinkUrl))
                 {
                     <p><a href="@post.LinkUrl" target="_blank" rel="noopener noreferrer nofollow" dir="ltr">@post.LinkUrl</a></p>
@@ -69,6 +70,7 @@
                         <input name="e_title" class="form-control my-2" maxlength="200" value="@post.Title" />
                         <textarea name="e_body" class="form-control mb-2" rows="4" maxlength="5000">@post.Body</textarea>
                         <input name="e_link" class="form-control mb-2" dir="ltr" maxlength="500" value="@post.LinkUrl" />
+                        <FilePicker />
                         <button type="submit" name="do" value="edit" class="btn btn-sm btn-primary">@L["btn.save"]</button>
                     </details>
                 }
@@ -104,6 +106,7 @@
 
     private Post? post;
     private List<PostComment> comments = [];
+    private List<Attachment> postFiles = [];
     private int likeCount;
     private bool likedByMe;
     private GroupRole? authorRole;
@@ -145,6 +148,7 @@
             .FirstOrDefaultAsync(p => p.Id == PostId && p.GroupId == Group!.Id);
         if (post is null) return;
         comments = await Db.PostComments.Include(c => c.Author).Where(c => c.PostId == post.Id).OrderBy(c => c.CreatedUtc).ToListAsync();
+        postFiles = await Attach.ListAsync("post", post.Id);
         likeCount = await Db.PostLikes.CountAsync(l => l.PostId == post.Id);
         likedByMe = await Db.PostLikes.AnyAsync(l => l.PostId == post.Id && l.UserId == UserId);
         authorRole = await Db.GroupMembers.Where(m => m.GroupId == Group!.Id && m.UserId == post.AuthorId)
@@ -183,10 +187,13 @@
                 post.LinkUrl = string.IsNullOrEmpty(link) ? null : link;
                 post.EditedUtc = DateTime.UtcNow;
                 await Db.SaveChangesAsync();
+                var fileErrors = await Attach.SaveAsync(Http.Request.Form.Files, Group!.Id, "post", post.Id, UserId);
+                if (fileErrors.Count > 0) { error = fileErrors[0]; await LoadPostAsync(); break; }
                 Reload();
                 return;
             }
             case "delete" when post.AuthorId == UserId || IsStaff:
+                await Attach.DeleteAllAsync("post", post.Id);
                 Db.Posts.Remove(post);
                 await Db.SaveChangesAsync();
                 Nav.NavigateTo($"/g/{Slug}", forceLoad: true);

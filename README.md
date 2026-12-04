@@ -191,6 +191,14 @@ After pulling, add one migration for everything since C1 to C7: `Add-Migration T
 - Payout requests are created from the earnings screen (S6, not built yet). For testing:
   `INSERT INTO PayoutRequests (GroupId, AmountMinor, Currency, AccountDetails, Status, RequestedUtc) VALUES (1, 50000, 'EGP', 'Vodafone Cash 010...', 1, SYSUTCDATETIME());`
 
+## Fixes after first testing
+
+- New migration: `Add-Migration AttachmentsAndPosting`, then `Update-Database` (adds the Attachments table and Group.PostPermission).
+- Uploaded files are stored in `CB-Skool/App_Data/uploads` (not in git; back this folder up). Limits: 5 files per upload, 20 per item, 10 MB each. Served only to members who may see the post, lesson, assignment or hand-in (`Services/AttachmentEndpoints.cs`).
+- Group settings (`/g/{slug}/settings`, owner only): who can start a new post.
+- Quiz timer bug: the deadline was sent without a UTC marker, so the browser read it as local time and submitted at once. Fixed in `QuizTake.razor`.
+- Login: an unclaimed parent account now gets its own message pointing to `/parent/claim`.
+
 ## How it works
 
 - **Accounts:** one `AppUser` per person with an `AccountType` (Teacher, Student, Parent). The type is also a claim in the cookie; policies `Member` and `Parent` use it.

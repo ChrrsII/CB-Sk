@@ -12,7 +12,9 @@
 
     @if (error is not null)
     {
-        <div class="alert alert-danger">@L[error]</div>
+        <div class="alert alert-danger">@L[error]
+            @if (error == "err.parent_first") { <a href="/parent/claim" class="alert-link">@L["claim.title"]</a> }
+        </div>
     }
 
     <EditForm Model="Input" method="post" OnSubmit="LoginUser" FormName="login">
@@ -67,6 +69,8 @@
         foreach (var user in candidates)
         {
             if (user.IsDisabled) { error = "err.disabled"; return; }
+            // A parent account created from the student's registration has no password yet: send them to the first-visit page.
+            if (!user.IsClaimed) { error = "err.parent_first"; return; }
             var result = await SignInManager.PasswordSignInAsync(user, password, Input.RememberMe, lockoutOnFailure: true);
             if (result.Succeeded)
             {

@@ -1,3 +1,4 @@
+@inject AuthenticationStateProvider AuthProvider
 <div class="mb-3">
     <h1 class="h3 mb-2">@Group.Name</h1>
     <ul class="nav nav-tabs">
@@ -7,12 +8,21 @@
         @Tab("/members", "g.tab.members")
         @Tab("/map", "g.tab.map")
         @Tab("/about", "g.tab.about")
+        @if (isOwner) { @Tab("/settings", "gs.title") }
     </ul>
 </div>
 
 @code {
     [Parameter, EditorRequired] public Group Group { get; set; } = default!;
     [Parameter, EditorRequired] public string Active { get; set; } = "";
+
+    private bool isOwner;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthProvider.GetAuthenticationStateAsync()).User;
+        isOwner = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value == Group.OwnerId;
+    }
 
     private RenderFragment Tab(string path, string key) => @<li class="nav-item">
         <a class="nav-link @(Active == path ? "active" : "")" href="@($"/g/{Group.Slug}{path}")">@L[key]</a>

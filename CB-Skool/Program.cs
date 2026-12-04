@@ -80,6 +80,7 @@ builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<JoinService>();
 builder.Services.AddScoped<GroupService>();
 builder.Services.AddScoped<WorkService>();
+builder.Services.AddScoped<AttachmentService>();
 builder.Services.AddScoped<RosterService>();
 builder.Services.AddScoped<WorkNotifier>();
 builder.Services.AddScoped<ReportService>();
@@ -167,6 +168,7 @@ app.MapPost("/logout", async ([FromForm] string? returnUrl, SignInManager<AppUse
 
 app.MapStaffExports();
 app.MapAdminExports();
+app.MapAttachments();
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

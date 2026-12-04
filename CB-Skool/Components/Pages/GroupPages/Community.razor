@@ -9,7 +9,7 @@
 {
     <GroupHeader Group="Group" Active="" />
 
-    <form method="post" @formname="community" @onsubmit="Act">
+    <form method="post" @formname="community" @onsubmit="Act" enctype="multipart/form-data">
         <AntiforgeryToken />
 
         @if (error is not null)
@@ -17,12 +17,19 @@
             <div class="alert alert-danger">@L[error]</div>
         }
 
+        @if (!CanPost)
+        {
+            <div class="alert alert-light border">@L["err.post_not_allowed"]</div>
+        }
+        else
+        {
         <div class="card mb-3">
             <div class="card-body">
                 <h2 class="h6">@L["post.new"]</h2>
                 <input name="title" class="form-control mb-2" maxlength="200" placeholder="@L["post.title"]" />
                 <textarea name="body" class="form-control mb-2" rows="3" maxlength="5000" placeholder="@L["post.body"]"></textarea>
                 <input name="link" class="form-control mb-2" dir="ltr" maxlength="500" placeholder="@L["post.link"]" />
+                <FilePicker />
                 <div class="d-flex gap-2 flex-wrap">
                     <select name="category" class="form-select w-auto">
                         <option value="">@L["post.nocategory"]</option>
@@ -35,6 +42,7 @@
                 </div>
             </div>
         </div>
+        }
 
         <div class="d-flex flex-wrap gap-2 mb-2">
             <a class="btn btn-sm @(catId is null ? "btn-dark" : "btn-outline-dark")" href="@Url(null, sort)">@L["post.all"]</a>
@@ -117,6 +125,8 @@
     [SupplyParameterFromQuery(Name = "sort")] private string? sortQuery { get; set; }
     [SupplyParameterFromQuery(Name = "take")] private int? takeQuery { get; set; }
 
+    private bool CanPost => Group!.PostPermission == PostPermission.Everyone || IsStaff;
+
     private List<PostCategory> categories = [];
     private List<Card> cards = [];
     private string sort = "default";
@@ -184,6 +194,7 @@
         {
             case "post":
             {
+                if (!CanPost) { error = "err.post_not_allowed"; break; }
                 var title = Posted("title")?.Trim() ?? "";
                 var body = Posted("body")?.Trim() ?? "";
                 var link = Posted("link")?.Trim();
@@ -195,12 +206,15 @@
                     var category = await Db.PostCategories.FirstOrDefaultAsync(x => x.Id == cat && x.GroupId == Group!.Id);
                     if (category is null || (category.StaffOnly && !IsStaff)) { error = "err.post_category"; break; }
                 }
-                Db.Posts.Add(new Post
+                var post = new Post
                 {
                     GroupId = Group!.Id, AuthorId = UserId, CategoryId = cat, Title = Cut(title, 200), Body = Cut(body, 5000),
                     LinkUrl = string.IsNullOrEmpty(link) ? null : link
-                });
+                };
+                Db.Posts.Add(post);
                 await Db.SaveChangesAsync();
+                var fileErrors = await Attach.SaveAsync(Http.Request.Form.Files, Group.Id, "post", post.Id, UserId);
+                if (fileErrors.Count > 0) { error = fileErrors[0]; break; } // the post is saved; only the rejected file is missing
                 Reload();
                 return;
             }
