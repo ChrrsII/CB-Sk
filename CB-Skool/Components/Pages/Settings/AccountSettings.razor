@@ -159,10 +159,21 @@
     [CascadingParameter] private HttpContext? Http { get; set; }
     [SupplyParameterFromQuery] private string? Saved { get; set; }
 
-    [SupplyParameterFromForm(FormName = "profile")] private ProfileInput Profile { get; set; } = default!;
-    [SupplyParameterFromForm(FormName = "parent")] private ParentInput Parent { get; set; } = default!;
-    [SupplyParameterFromForm(FormName = "password")] private PasswordInput Password { get; set; } = default!;
-    [SupplyParameterFromForm(FormName = "delete-account")] private DeleteInput Delete { get; set; } = default!;
+    // The framework can set a form property back to null after the async load, so each model is rebuilt on demand.
+    [SupplyParameterFromForm(FormName = "profile")] private ProfileInput? ProfileForm { get; set; }
+    [SupplyParameterFromForm(FormName = "parent")] private ParentInput? ParentForm { get; set; }
+    [SupplyParameterFromForm(FormName = "password")] private PasswordInput? PasswordForm { get; set; }
+    [SupplyParameterFromForm(FormName = "delete-account")] private DeleteInput? DeleteForm { get; set; }
+
+    private ProfileInput Profile => ProfileForm ??= new ProfileInput
+    {
+        Name = user.DisplayName, Bio = user.Bio, City = user.City, ShareCity = user.ShareCity, Email = user.Email,
+        Phone = user.PhoneNumber, Language = user.Language, TimeZone = user.TimeZone
+    };
+    private ParentInput Parent => ParentForm ??= parentDefaults ?? new ParentInput();
+    private PasswordInput Password => PasswordForm ??= new PasswordInput();
+    private DeleteInput Delete => DeleteForm ??= new DeleteInput();
+    private ParentInput? parentDefaults;
 
     private List<string> profileErrors = [], parentErrors = [], passwordErrors = [], deleteErrors = [];
     private AppUser user = default!;
@@ -175,27 +186,18 @@
         user = (await UserManager.FindByIdAsync(id))!;
         isStudent = user.AccountType == AccountType.Student;
 
-        Profile ??= new ProfileInput
-        {
-            Name = user.DisplayName, Bio = user.Bio, City = user.City, ShareCity = user.ShareCity, Email = user.Email,
-            Phone = user.PhoneNumber, Language = user.Language, TimeZone = user.TimeZone
-        };
-        Password ??= new PasswordInput();
-        Delete ??= new DeleteInput();
-
-        if (isStudent && Parent is null)
+        if (isStudent)
         {
             var link = await Db.StudentParentLinks
                 .Where(l => l.StudentId == user.Id && l.RemovedUtc == null)
                 .Select(l => new { l.Parent!.DisplayName, l.Parent.PhoneNumber, l.ParentRole, l.ParentRoleText })
                 .FirstOrDefaultAsync();
-            Parent = new ParentInput
+            parentDefaults = new ParentInput
             {
                 Name = link?.DisplayName, Phone = link?.PhoneNumber,
                 Role = (link?.ParentRole ?? ParentRole.Father).ToString(), RoleText = link?.ParentRoleText
             };
         }
-        Parent ??= new ParentInput();
     }
 
     private async Task SaveProfile()
