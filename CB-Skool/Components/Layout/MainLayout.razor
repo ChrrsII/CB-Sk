@@ -20,6 +20,10 @@
                     <a class="text-decoration-none d-none d-sm-inline" href="/settings/account">@L["nav.settings"]</a>
                     <a class="text-decoration-none d-none d-sm-inline" href="@("/u/" + context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value)">@context.User.FindFirst("display_name")?.Value</a>
                 }
+                @if (context.User.HasClaim(AppClaimsFactory.PlatformAdminClaim, "true"))
+                {
+                    <a class="text-decoration-none" href="/admin">@L["x.admin"]</a>
+                }
                 <form action="/logout" method="post" class="m-0">
                     <AntiforgeryToken />
                     <input type="hidden" name="returnUrl" value="/" />

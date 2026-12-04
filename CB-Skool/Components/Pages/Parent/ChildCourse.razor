@@ -1,0 +1,101 @@
+@page "/parent/child/{StudentId}/courses/{CourseId:int}"
+@attribute [Authorize(Policy = "Parent")]
+@inherits ParentPageBase
+@inject WorkService Work
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@(course?.Title ?? L["parent.title"])</PageTitle>
+
+@if (child is not null && course is not null)
+{
+    <ParentNav Active="home" />
+    <ChildNav Child="child" Active="courses" />
+    <h1 class="h4">@course.Title</h1>
+
+    <div class="mb-3">
+        <div class="small text-muted">@L["course.progress"]: @done / @total</div>
+        <div class="progress" role="progressbar" style="height: 8px"><div class="progress-bar" style="width: @(total == 0 ? 0 : done * 100 / total)%"></div></div>
+    </div>
+
+    <h2 class="h5">@L["r.work"]</h2>
+    @if (rows.Count == 0)
+    {
+        <p class="text-muted">@L["work.empty"]</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead><tr><th>@L["work.title"]</th><th>@L["work.type"]</th><th>@L["pay.status"]</th><th>@L["work.score"]</th><th>@L["assign.feedback"]</th></tr></thead>
+                <tbody>
+                    @foreach (var r in rows)
+                    {
+                        <tr>
+                            <td>@r.Item.Title</td>
+                            <td>@L["work.type." + r.Item.Type]</td>
+                            <td>@L["work.status." + r.Status]</td>
+                            <td>@(r.Score is null ? "—" : $"{r.Score:0.##} / {r.Max:0.##}")</td>
+                            <td style="white-space: pre-wrap">@(feedback.GetValueOrDefault(r.Item.Id) ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <h2 class="h5 mt-4">@L["r.attendance_live"]</h2>
+    @if (attendance.Count == 0)
+    {
+        <p class="text-muted">@L["r.attendance_none"]</p>
+    }
+    else
+    {
+        <ul class="list-group">
+            @foreach (var a in attendance)
+            {
+                <li class="list-group-item d-flex justify-content-between">
+                    <span>@a.Title <span class="text-muted small">@Local(a.WhenUtc).ToString("yyyy-MM-dd HH:mm")</span></span>
+                    <span class="badge text-bg-@(a.Present ? "success" : "danger")">@(a.Present ? L["t10.present"] : L["t10.absent"])</span>
+                </li>
+            }
+        </ul>
+    }
+}
+
+@code {
+    private sealed record AttendanceRow(string Title, DateTime WhenUtc, bool Present);
+
+    [Parameter] public string StudentId { get; set; } = "";
+    [Parameter] public int CourseId { get; set; }
+
+    private ChildInfo? child;
+    private Course? course;
+    private List<WorkRow> rows = [];
+    private Dictionary<int, string?> feedback = [];
+    private List<AttendanceRow> attendance = [];
+    private int done, total;
+
+    protected override async Task OnInitializedAsync()
+    {
+        child = await LoadChildAsync(StudentId);
+        if (child is null) return;
+
+        course = await Db.Courses.FirstOrDefaultAsync(c => c.Id == CourseId && c.IsPublished
+            && Db.GroupMembers.Any(m => m.GroupId == c.GroupId && m.UserId == StudentId && m.Status == GroupMemberStatus.Active));
+        if (course is null) { Nav.NavigateTo($"/parent?child={StudentId}"); return; }
+        var bought = await Db.CoursePurchases.AnyAsync(p => p.CourseId == CourseId && p.StudentId == StudentId);
+        if (!CourseRules.HasAccess(course, false, bought)) { Nav.NavigateTo($"/parent?child={StudentId}"); return; }
+
+        total = await Db.Lessons.CountAsync(l => l.CourseId == CourseId && l.IsPublished);
+        done = await Db.LessonCompletions.CountAsync(c => c.UserId == StudentId && c.Lesson!.CourseId == CourseId && c.Lesson.IsPublished);
+        rows = await Work.GetRowsAsync(CourseId, StudentId);
+        var ids = rows.Select(r => r.Item.Id).ToList();
+        feedback = await Db.WorkSubmissions.Where(s => s.StudentId == StudentId && ids.Contains(s.WorkItemId) && s.Feedback != null)
+            .ToDictionaryAsync(s => s.WorkItemId, s => s.Feedback);
+
+        var marks = await Db.EventAttendances
+            .Where(a => a.UserId == StudentId && (a.Event!.CourseId == CourseId || (a.Event.CourseId == null && a.Event.GroupId == course.GroupId)))
+            .Select(a => new AttendanceRow(a.Event!.Title, a.OccurrenceUtc, a.Present)).ToListAsync();
+        attendance = marks.OrderByDescending(a => a.WhenUtc).Take(50).ToList();
+    }
+}

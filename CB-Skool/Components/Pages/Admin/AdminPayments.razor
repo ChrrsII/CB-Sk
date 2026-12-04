@@ -1,0 +1,127 @@
+@page "/admin/payments"
+@attribute [Authorize(Policy = "PlatformAdmin")]
+@inject AppDbContext Db
+@inject NavigationManager Nav
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["x.nav.payments"]</PageTitle>
+<AdminNav Active="payments" />
+
+<form method="get" action="/admin/payments" class="row g-2 mb-3">
+    <div class="col-6 col-md-3">
+        <select name="status" class="form-select">
+            <option value="">@L["x.all_statuses"]</option>
+            @foreach (var s in Enum.GetValues<PaymentStatus>())
+            {
+                <option value="@s" selected="@(Status == s.ToString())">@L["pay.status." + s]</option>
+            }
+        </select>
+    </div>
+    <div class="col-6 col-md-3">
+        <select name="method" class="form-select">
+            <option value="">@L["x.all_providers"]</option>
+            @foreach (var m in ProviderSettingsService.MethodIds)
+            {
+                <option value="@m" selected="@(Method == m)">@m</option>
+            }
+        </select>
+    </div>
+    <div class="col-6 col-md-2"><input type="date" name="from" value="@From" class="form-control" /></div>
+    <div class="col-6 col-md-2"><input type="date" name="to" value="@To" class="form-control" /></div>
+    <div class="col-12 col-md-2 d-flex gap-2">
+        <button type="submit" class="btn btn-outline-primary">@L["notifs.filter"]</button>
+        <a class="btn btn-outline-secondary" href="@CsvUrl">CSV</a>
+    </div>
+</form>
+
+<div class="table-responsive mb-4">
+    <table class="table table-sm align-middle">
+        <thead><tr><th>@L["pay.date"]</th><th>@L["pay.group"]</th><th>@L["x.provider"]</th><th>@L["x.gross"]</th><th>@L["x.fee"]</th><th>@L["x.provider_charge"]</th><th>@L["pay.status"]</th></tr></thead>
+        <tbody>
+            @foreach (var p in payments)
+            {
+                <tr>
+                    <td>@((p.PaidUtc ?? p.CreatedUtc).ToString("yyyy-MM-dd HH:mm"))</td>
+                    <td>@p.Group!.Name</td>
+                    <td>@p.Method</td>
+                    <td>@Money.Format(p.GrossMinor, p.Currency)</td>
+                    <td>@Money.Format(p.FeeMinor, p.Currency)</td>
+                    <td>@Money.Format(p.ProviderChargeMinor, p.Currency)</td>
+                    <td>@L["pay.status." + p.Status]</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h5">@L["x.payouts"]</h2>
+@if (payouts.Count == 0) { <p class="text-muted">@L["x.no_payouts"]</p> }
+else
+{
+    <form method="post" @formname="admin-payouts" @onsubmit="Act">
+        <AntiforgeryToken />
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead><tr><th>@L["pay.date"]</th><th>@L["pay.group"]</th><th>@L["pay.amount"]</th><th>@L["x.account_details"]</th><th>@L["pay.status"]</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var r in payouts)
+                    {
+                        <tr>
+                            <td>@r.RequestedUtc.ToString("yyyy-MM-dd")</td>
+                            <td>@r.Group!.Name</td>
+                            <td>@Money.Format(r.AmountMinor, r.Currency)</td>
+                            <td style="white-space: pre-wrap">@r.AccountDetails</td>
+                            <td>@L["x.payout." + r.Status]</td>
+                            <td>
+                                @if (r.Status == PayoutStatus.Requested)
+                                {
+                                    <div class="d-flex gap-1">
+                                        <input name="@("ref_" + r.Id)" class="form-control form-control-sm" placeholder="@L["pay.ref"]" />
+                                        <button type="submit" name="do" value="@("paid:" + r.Id)" class="btn btn-sm btn-success text-nowrap">@L["x.mark_paid"]</button>
+                                    </div>
+                                }
+                                else { <span class="small text-muted" dir="ltr">@r.Reference</span> }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </form>
+}
+
+@code {
+    [CascadingParameter] private HttpContext? Http { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] private string? Status { get; set; }
+    [SupplyParameterFromQuery(Name = "method")] private string? Method { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] private string? From { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] private string? To { get; set; }
+
+    private List<Payment> payments = [];
+    private List<PayoutRequest> payouts = [];
+
+    private string CsvUrl => "/admin/payments.csv" + (Nav.Uri.Contains('?') ? Nav.Uri[Nav.Uri.IndexOf('?')..] : "");
+
+    protected override async Task OnInitializedAsync()
+    {
+        payments = await AdminExports.FilterPayments(Db, Status, Method, From, To).Include(p => p.Group).Take(200).ToListAsync();
+        payouts = await Db.PayoutRequests.Include(r => r.Group).OrderBy(r => r.Status).ThenByDescending(r => r.RequestedUtc).Take(100).ToListAsync();
+    }
+
+    private string Posted(string key) =>
+        Http is { Request.HasFormContentType: true } && Http.Request.Form.TryGetValue(key, out var v) ? v.ToString() : "";
+
+    private async Task Act()
+    {
+        var d = Posted("do");
+        if (!d.StartsWith("paid:") || !int.TryParse(d["paid:".Length..], out var id)) return;
+        var r = await Db.PayoutRequests.FirstOrDefaultAsync(x => x.Id == id && x.Status == PayoutStatus.Requested);
+        if (r is null) return;
+        r.Status = PayoutStatus.Paid;
+        r.PaidUtc = DateTime.UtcNow;
+        var reference = Posted("ref_" + id).Trim();
+        r.Reference = reference.Length == 0 ? null : reference[..Math.Min(reference.Length, 100)];
+        await Db.SaveChangesAsync();
+        Nav.NavigateTo(Nav.Uri, forceLoad: true);
+    }
+}

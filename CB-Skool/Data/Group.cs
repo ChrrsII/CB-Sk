@@ -51,6 +51,9 @@ public class Group
     public string? CoverUrl { get; set; }
     public string? VideoUrl { get; set; }
 
+    /// <summary>Set by a platform admin (X3). A suspended group is closed to its members and cannot take new members.</summary>
+    public DateTime? SuspendedUtc { get; set; }
+
     public List<GroupMember> Members { get; set; } = [];
     public List<JoinQuestion> JoinQuestions { get; set; } = [];
 }

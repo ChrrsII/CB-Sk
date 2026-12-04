@@ -28,4 +28,16 @@ public class NotificationService(IDbContextFactory<AppDbContext> factory, LiveEv
         await db.SaveChangesAsync();
         live.Notify(recipientId);
     }
+
+    /// <summary>Tells every linked parent about something that happened to their child. The text carries the child's name.</summary>
+    public async Task AddForParentsAsync(string studentId, string type, string title, string? urlTemplate = null)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var childName = await db.Users.Where(u => u.Id == studentId).Select(u => u.DisplayName).FirstOrDefaultAsync();
+        if (childName is null) return;
+        var parents = await db.StudentParentLinks.Where(l => l.StudentId == studentId && l.RemovedUtc == null).Select(l => l.ParentId).ToListAsync();
+        foreach (var parentId in parents)
+            await AddAsync(parentId, type, name: $"{childName} - {title}", studentId: studentId,
+                url: urlTemplate is null ? $"/parent/child/{studentId}" : urlTemplate);
+    }
 }

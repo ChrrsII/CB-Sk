@@ -27,6 +27,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<AttemptAnswer> AttemptAnswers => Set<AttemptAnswer>();
     public DbSet<WeeklyReport> WeeklyReports => Set<WeeklyReport>();
     public DbSet<CoursePurchase> CoursePurchases => Set<CoursePurchase>();
+    public DbSet<PayoutRequest> PayoutRequests => Set<PayoutRequest>();
+    public DbSet<ProviderSetting> ProviderSettings => Set<ProviderSetting>();
+    public DbSet<WebhookFailure> WebhookFailures => Set<WebhookFailure>();
     public DbSet<CourseReportSetting> CourseReportSettings => Set<CourseReportSetting>();
     public DbSet<EventAttendance> EventAttendances => Set<EventAttendance>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
@@ -224,6 +227,31 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(x => x.TeacherNote).HasMaxLength(2000);
             e.HasIndex(x => new { x.CourseId, x.StudentId, x.WeekStart }).IsUnique();
             e.HasOne(x => x.Course).WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<PayoutRequest>(e =>
+        {
+            e.Property(x => x.Currency).HasMaxLength(3);
+            e.Property(x => x.AccountDetails).HasMaxLength(500);
+            e.Property(x => x.Reference).HasMaxLength(100);
+            e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        b.Entity<ProviderSetting>(e =>
+        {
+            e.Property(x => x.MethodId).HasMaxLength(20);
+            e.Property(x => x.MerchantIdProtected).HasMaxLength(1000);
+            e.Property(x => x.ApiKeyProtected).HasMaxLength(1000);
+            e.Property(x => x.SecretKeyProtected).HasMaxLength(1000);
+            e.HasIndex(x => x.MethodId).IsUnique();
+        });
+
+        b.Entity<WebhookFailure>(e =>
+        {
+            e.Property(x => x.MethodId).HasMaxLength(20);
+            e.Property(x => x.Reason).HasMaxLength(300);
+            e.Property(x => x.PayloadExcerpt).HasMaxLength(500);
+            e.HasIndex(x => x.CreatedUtc);
         });
 
         b.Entity<CourseReportSetting>(e =>

@@ -1,0 +1,108 @@
+@page "/parent/child/{StudentId}/payments"
+@page "/parent/child/{StudentId}/payments/{PaymentId:int}/receipt"
+@attribute [Authorize(Policy = "Parent")]
+@inherits ParentPageBase
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["r.child.payments"]</PageTitle>
+
+@if (child is not null)
+{
+    <ParentNav Active="home" />
+    <ChildNav Child="child" Active="payments" />
+
+    @if (receipt is not null)
+    {
+        <p><a href="@($"/parent/child/{StudentId}/payments")">← @L["r.child.payments"]</a></p>
+        <div class="card" style="max-width: 520px"><div class="card-body">
+            <h1 class="h5">@L["r.receipt"] #@receipt.Id</h1>
+            <dl class="row mb-0">
+                <dt class="col-5">@L["r.child"]</dt><dd class="col-7">@child.Name</dd>
+                <dt class="col-5">@L["pay.group"]</dt><dd class="col-7">@receipt.Group!.Name</dd>
+                <dt class="col-5">@L["pay.date"]</dt><dd class="col-7">@Local(receipt.PaidUtc ?? receipt.CreatedUtc).ToString("yyyy-MM-dd HH:mm")</dd>
+                <dt class="col-5">@L["pay.amount"]</dt><dd class="col-7">@Money.Format(receipt.GrossMinor, receipt.Currency)</dd>
+                <dt class="col-5">@L["pay.method"]</dt><dd class="col-7">@MethodName(receipt.Method)</dd>
+                <dt class="col-5">@L["pay.status"]</dt><dd class="col-7">@L["pay.status." + receipt.Status]</dd>
+                @if (!string.IsNullOrEmpty(receipt.ProviderRef)) { <dt class="col-5">@L["pay.ref"]</dt><dd class="col-7" dir="ltr">@receipt.ProviderRef</dd> }
+            </dl>
+            <button type="button" class="btn btn-outline-secondary mt-3" onclick="window.print()">@L["r.print"]</button>
+        </div></div>
+    }
+    else
+    {
+        <h2 class="h5">@L["r.paid_list"]</h2>
+        @if (made.Count == 0) { <p class="text-muted">@L["pay.nohistory"]</p> }
+        else
+        {
+            <div class="table-responsive mb-4">
+                <table class="table align-middle">
+                    <thead><tr><th>@L["pay.date"]</th><th>@L["pay.group"]</th><th>@L["pay.amount"]</th><th>@L["pay.method"]</th><th>@L["pay.status"]</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var p in made)
+                        {
+                            <tr>
+                                <td>@Local(p.PaidUtc ?? p.CreatedUtc).ToString("yyyy-MM-dd")</td>
+                                <td>@p.Group!.Name</td>
+                                <td>@Money.Format(p.GrossMinor, p.Currency)</td>
+                                <td>@MethodName(p.Method)</td>
+                                <td>@L["pay.status." + p.Status]</td>
+                                <td><a href="@($"/parent/child/{StudentId}/payments/{p.Id}/receipt")">@L["r.receipt"]</a></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        <h2 class="h5">@L["r.to_pay_list"]</h2>
+        @if (due.Count == 0 && failed.Count == 0) { <p class="text-muted">@L["r.no_payment_due"]</p> }
+        <ul class="list-group">
+            @foreach (var s in due)
+            {
+                <li class="list-group-item d-flex justify-content-between">
+                    <span>@s.Group!.Name · @(s.NextDueUtc is null ? "" : Local(s.NextDueUtc.Value).ToString("yyyy-MM-dd"))</span>
+                    <strong>@Money.Format(s.PriceMinor, s.Currency)</strong>
+                </li>
+            }
+            @foreach (var p in failed)
+            {
+                <li class="list-group-item d-flex justify-content-between text-danger">
+                    <span>@p.Group!.Name · @L["pay.status.Failed"] · @Local(p.CreatedUtc).ToString("yyyy-MM-dd")</span>
+                    <strong>@Money.Format(p.GrossMinor, p.Currency)</strong>
+                </li>
+            }
+        </ul>
+        <p class="small text-muted mt-2">@L["r.view_only"]</p>
+    }
+}
+
+@code {
+    [Parameter] public string StudentId { get; set; } = "";
+    [Parameter] public int PaymentId { get; set; }
+
+    private ChildInfo? child;
+    private List<Payment> made = [], failed = [];
+    private List<Subscription> due = [];
+    private Payment? receipt;
+
+    protected override async Task OnInitializedAsync()
+    {
+        child = await LoadChildAsync(StudentId);
+        if (child is null) return;
+
+        var all = await Db.Payments.Include(p => p.Group).Where(p => p.StudentId == StudentId).OrderByDescending(p => p.CreatedUtc).Take(200).ToListAsync();
+        made = all.Where(p => p.Status is PaymentStatus.Paid or PaymentStatus.Refunded).ToList();
+        failed = all.Where(p => p.Status == PaymentStatus.Failed).Take(10).ToList();
+        due = await Db.Subscriptions.Include(s => s.Group)
+            .Where(s => s.StudentId == StudentId && s.Status != SubscriptionStatus.Cancelled && s.NextDueUtc != null)
+            .OrderBy(s => s.NextDueUtc).ToListAsync();
+
+        if (PaymentId != 0)
+        {
+            receipt = made.FirstOrDefault(p => p.Id == PaymentId);
+            if (receipt is null) Nav.NavigateTo($"/parent/child/{StudentId}/payments");
+        }
+    }
+
+    private string MethodName(string method) => L["pay.method." + method] is var t && t != "pay.method." + method ? t : method;
+}

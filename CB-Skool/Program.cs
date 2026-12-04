@@ -60,7 +60,11 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy("Member", p => p.RequireClaim(AppClaimsFactory.AccountTypeClaim, "Teacher", "Student"))
     .AddPolicy("Student", p => p.RequireClaim(AppClaimsFactory.AccountTypeClaim, "Student"))
     .AddPolicy("Teacher", p => p.RequireClaim(AppClaimsFactory.AccountTypeClaim, "Teacher"))
-    .AddPolicy("Parent", p => p.RequireClaim(AppClaimsFactory.AccountTypeClaim, "Parent"));
+    .AddPolicy("Parent", p => p.RequireClaim(AppClaimsFactory.AccountTypeClaim, "Parent"))
+    .AddPolicy("PlatformAdmin", p => p.RequireClaim(AppClaimsFactory.PlatformAdminClaim, "true"));
+
+// Re-check the security stamp every minute, so disabling an account or changing a password signs the person out quickly.
+builder.Services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.FromMinutes(1));
 
 // App services.
 // Password-reset email: real SMTP when Email:Host is configured (use User Secrets), otherwise the link is only logged.
@@ -81,6 +85,7 @@ builder.Services.AddScoped<WorkNotifier>();
 builder.Services.AddScoped<ReportService>();
 builder.Services.AddHostedService<BackgroundJobs>();
 builder.Services.AddScoped<PaymentService>();
+builder.Services.AddSingleton<ProviderSettingsService>();
 builder.Services.AddSingleton<PaymentProviderRegistry>();
 // Real providers (Instapay, Fawry, wallets, cards) are registered here as IPaymentProvider when they are built.
 if (builder.Environment.IsDevelopment())
@@ -161,6 +166,7 @@ app.MapPost("/logout", async ([FromForm] string? returnUrl, SignInManager<AppUse
 });
 
 app.MapStaffExports();
+app.MapAdminExports();
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

@@ -1,0 +1,69 @@
+@page "/parent/child/{StudentId}/reports"
+@page "/parent/child/{StudentId}/reports/{ReportId:int}"
+@attribute [Authorize(Policy = "Parent")]
+@inherits ParentPageBase
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["r.child.reports"]</PageTitle>
+
+@if (child is not null)
+{
+    <ParentNav Active="home" />
+    <ChildNav Child="child" Active="reports" />
+
+    @if (open is not null)
+    {
+        <p><a href="@($"/parent/child/{StudentId}/reports")">← @L["r.child.reports"]</a></p>
+        <div class="card"><div class="card-body">
+            <h1 class="h5">@courseNames.GetValueOrDefault(open.CourseId) · @L["reports.week_of"] @open.WeekStart.ToString("yyyy-MM-dd")</h1>
+            <div style="white-space: pre-wrap">@open.Summary</div>
+            @if (!string.IsNullOrWhiteSpace(open.TeacherNote))
+            {
+                <hr />
+                <div class="small text-muted">@L["reports.note"]</div>
+                <div style="white-space: pre-wrap">@open.TeacherNote</div>
+            }
+        </div></div>
+    }
+    else if (reports.Count == 0)
+    {
+        <p class="text-muted">@L["reports.empty"]</p>
+    }
+    else
+    {
+        <div class="list-group">
+            @foreach (var r in reports)
+            {
+                <a class="list-group-item list-group-item-action" href="@($"/parent/child/{StudentId}/reports/{r.Id}")">
+                    @courseNames.GetValueOrDefault(r.CourseId) · @L["reports.week_of"] @r.WeekStart.ToString("yyyy-MM-dd")
+                </a>
+            }
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public string StudentId { get; set; } = "";
+    [Parameter] public int ReportId { get; set; }
+
+    private ChildInfo? child;
+    private List<WeeklyReport> reports = [];
+    private Dictionary<int, string> courseNames = [];
+    private WeeklyReport? open;
+
+    protected override async Task OnInitializedAsync()
+    {
+        child = await LoadChildAsync(StudentId);
+        if (child is null) return;
+
+        reports = await Db.WeeklyReports.Where(r => r.StudentId == StudentId && r.Status == ReportStatus.Sent)
+            .OrderByDescending(r => r.WeekStart).ThenBy(r => r.CourseId).ToListAsync();
+        var ids = reports.Select(r => r.CourseId).Distinct().ToList();
+        courseNames = await Db.Courses.Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Title);
+        if (ReportId != 0)
+        {
+            open = reports.FirstOrDefault(r => r.Id == ReportId);
+            if (open is null) Nav.NavigateTo($"/parent/child/{StudentId}/reports");
+        }
+    }
+}

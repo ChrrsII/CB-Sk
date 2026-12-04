@@ -1,0 +1,10 @@
+<ul class="nav nav-pills mb-3">
+    <li class="nav-item"><a class="nav-link @(Active == "home" ? "active" : "")" href="/parent">@L["r.nav.home"]</a></li>
+    <li class="nav-item"><a class="nav-link @(Active == "notifications" ? "active" : "")" href="/parent/notifications">@L["r.nav.notifications"]</a></li>
+    <li class="nav-item"><a class="nav-link @(Active == "children" ? "active" : "")" href="/parent/children">@L["r.nav.children"]</a></li>
+    <li class="nav-item"><a class="nav-link @(Active == "account" ? "active" : "")" href="/parent/account">@L["r.nav.account"]</a></li>
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public string Active { get; set; } = "";
+}

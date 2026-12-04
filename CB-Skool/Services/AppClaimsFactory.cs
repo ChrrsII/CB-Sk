@@ -10,6 +10,7 @@ public class AppClaimsFactory(UserManager<AppUser> users, IOptions<IdentityOptio
     : UserClaimsPrincipalFactory<AppUser>(users, options)
 {
     public const string AccountTypeClaim = "account_type";
+    public const string PlatformAdminClaim = "platform_admin";
 
     protected override async Task<ClaimsIdentity> GenerateClaimsAsync(AppUser user)
     {
@@ -17,6 +18,7 @@ public class AppClaimsFactory(UserManager<AppUser> users, IOptions<IdentityOptio
         identity.AddClaim(new Claim(AccountTypeClaim, user.AccountType.ToString()));
         identity.AddClaim(new Claim("display_name", user.DisplayName));
         identity.AddClaim(new Claim("time_zone", user.TimeZone));
+        if (user.IsPlatformAdmin) identity.AddClaim(new Claim(PlatformAdminClaim, "true"));
         return identity;
     }
 }

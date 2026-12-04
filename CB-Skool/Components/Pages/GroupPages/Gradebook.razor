@@ -135,7 +135,10 @@
                 sub.GradedUtc = score is null ? null : DateTime.UtcNow;
                 if (isNew) Db.WorkSubmissions.Add(sub);
                 if (score is not null)
+                {
                     await Notifications.AddAsync(s.UserId, NotificationTypes.WorkGraded, name: item.Title, groupId: Group!.Id, url: $"{CourseUrl}/grades");
+                    await Notifications.AddForParentsAsync(s.UserId, NotificationTypes.WorkGraded, item.Title, $"/parent/child/{s.UserId}/courses/{CourseId}");
+                }
             }
         }
         await Db.SaveChangesAsync();
