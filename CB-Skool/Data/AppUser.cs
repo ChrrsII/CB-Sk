@@ -36,4 +36,10 @@ public class AppUser : IdentityUser
     public bool IsClaimed { get; set; } = true;
 
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+
+    /// <summary>ClassBridge staff. Set in SQL only (see the README); opens the /admin area.</summary>
+    public bool IsPlatformAdmin { get; set; }
+
+    /// <summary>Set by a platform admin (X2). A disabled account cannot sign in.</summary>
+    public bool IsDisabled { get; set; }
 }

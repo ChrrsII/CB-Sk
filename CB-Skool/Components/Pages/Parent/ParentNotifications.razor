@@ -1,0 +1,93 @@
+@page "/parent/notifications"
+@attribute [Authorize(Policy = "Parent")]
+@inherits ParentPageBase
+@inject LiveEvents Live
+@using System.Globalization
+@using System.Text.Json
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["notifs.title"]</PageTitle>
+
+@if (ready)
+{
+    <ParentNav Active="notifications" />
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <form method="get" action="/parent/notifications" class="d-flex gap-2">
+            <select name="child" class="form-select form-select-sm">
+                <option value="">@L["r.all_children"]</option>
+                @foreach (var c in Children)
+                {
+                    <option value="@c.StudentId" selected="@(c.StudentId == childFilter)">@c.Name</option>
+                }
+            </select>
+            <button type="submit" class="btn btn-outline-secondary btn-sm">@L["notifs.filter"]</button>
+        </form>
+        @if (unread > 0)
+        {
+            <span class="text-muted small">@L.Format("notifs.unread", unread)</span>
+            <form method="post" @formname="parent-mark-all" @onsubmit="MarkAllAsync" class="ms-auto">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-primary btn-sm">@L["notifs.markall"]</button>
+            </form>
+        }
+    </div>
+
+    @if (items.Count == 0)
+    {
+        <p class="text-muted">@L["notifs.empty"]</p>
+    }
+    else
+    {
+        <div class="list-group">
+            @foreach (var n in items)
+            {
+                <a class="list-group-item list-group-item-action @(n.ReadUtc is null ? "fw-semibold" : "text-muted")" href="@($"/notifications/{n.Id}/open")">
+                    <div class="d-flex justify-content-between gap-3">
+                        <span>@if (n.ReadUtc is null) { <span class="text-primary">●</span> } @TextOf(n)</span>
+                        <span class="small text-muted text-nowrap">@Local(n.CreatedUtc).ToString("d MMM HH:mm", CultureInfo.CurrentUICulture)</span>
+                    </div>
+                </a>
+            }
+        </div>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "child")] private string? childFilter { get; set; }
+
+    private bool ready;
+    private List<Notification> items = [];
+    private int unread;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadParentAsync()) return;
+        ready = true;
+        var ids = Children.Select(c => c.StudentId).ToList();
+        var q = Db.Notifications.Where(n => n.RecipientId == ParentId && (n.StudentId == null || ids.Contains(n.StudentId)));
+        if (!string.IsNullOrEmpty(childFilter) && ids.Contains(childFilter)) q = q.Where(n => n.StudentId == childFilter);
+        items = await q.OrderByDescending(n => n.CreatedUtc).Take(100).ToListAsync();
+        unread = await q.CountAsync(n => n.ReadUtc == null);
+    }
+
+    private async Task MarkAllAsync()
+    {
+        var now = DateTime.UtcNow;
+        await Db.Notifications.Where(n => n.RecipientId == ParentId && n.ReadUtc == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.ReadUtc, now));
+        Live.Notify(ParentId);
+        Reload();
+    }
+
+    private string TextOf(Notification n)
+    {
+        var name = "";
+        if (!string.IsNullOrEmpty(n.DataJson))
+        {
+            try { using var doc = JsonDocument.Parse(n.DataJson); if (doc.RootElement.TryGetProperty("name", out var p)) name = p.GetString() ?? ""; }
+            catch (JsonException) { }
+        }
+        var key = "notif.text." + n.Type;
+        return L[key] == key ? n.Type : L.Format(key, name);
+    }
+}

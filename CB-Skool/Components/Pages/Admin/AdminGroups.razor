@@ -1,0 +1,73 @@
+@page "/admin/groups"
+@attribute [Authorize(Policy = "PlatformAdmin")]
+@inject AppDbContext Db
+@inject NavigationManager Nav
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["x.nav.groups"]</PageTitle>
+<AdminNav Active="groups" />
+
+<form method="get" action="/admin/groups" class="d-flex gap-2 mb-3">
+    <input name="q" value="@Q" class="form-control" placeholder="@L["x.search_groups"]" />
+    <button type="submit" class="btn btn-outline-primary">@L["notifs.filter"]</button>
+</form>
+
+<form method="post" @formname="admin-groups" @onsubmit="Act">
+    <AntiforgeryToken />
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead><tr><th>@L["x.group"]</th><th>@L["x.owner"]</th><th>@L["x.members"]</th><th>@L["pay.status"]</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var g in rows)
+                {
+                    <tr class="@(g.Suspended ? "text-muted" : "")">
+                        <td><a href="@($"/g/{g.Slug}")">@g.Name</a></td>
+                        <td>@g.Owner</td>
+                        <td>@g.Members</td>
+                        <td>@(g.Suspended ? L["x.suspended"] : L["x.active"])</td>
+                        <td>
+                            <button type="submit" name="do" value="@("toggle:" + g.Id)" class="btn btn-sm @(g.Suspended ? "btn-success" : "btn-outline-danger")">
+                                @(g.Suspended ? L["x.unsuspend"] : L["x.suspend"])
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</form>
+
+@code {
+    [CascadingParameter] private HttpContext? Http { get; set; }
+
+    private sealed record Row(int Id, string Slug, string Name, string Owner, int Members, bool Suspended);
+
+    [SupplyParameterFromQuery(Name = "q")] private string? Q { get; set; }
+    private List<Row> rows = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var q = Db.Groups.AsQueryable();
+        if (!string.IsNullOrWhiteSpace(Q)) { var t = Q.Trim(); q = q.Where(g => g.Name.Contains(t) || g.Slug.Contains(t)); }
+        var list = await q.OrderByDescending(g => g.Id).Take(100).Select(g => new
+        {
+            g.Id, g.Slug, g.Name, g.OwnerId, g.SuspendedUtc,
+            Members = Db.GroupMembers.Count(m => m.GroupId == g.Id && m.Status == GroupMemberStatus.Active)
+        }).ToListAsync();
+        var ownerIds = list.Select(x => x.OwnerId).Distinct().ToList();
+        var owners = await Db.Users.Where(u => ownerIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
+        rows = list.Select(x => new Row(x.Id, x.Slug, x.Name, owners.GetValueOrDefault(x.OwnerId) ?? "", x.Members, x.SuspendedUtc != null)).ToList();
+    }
+
+    private async Task Act()
+    {
+        var h = Http;
+        var d = h is { Request.HasFormContentType: true } && h.Request.Form.TryGetValue("do", out var v) ? v.ToString() : "";
+        if (!d.StartsWith("toggle:") || !int.TryParse(d["toggle:".Length..], out var id)) return;
+        var g = await Db.Groups.FirstOrDefaultAsync(x => x.Id == id);
+        if (g is null) return;
+        g.SuspendedUtc = g.SuspendedUtc is null ? DateTime.UtcNow : null;
+        await Db.SaveChangesAsync();
+        Nav.NavigateTo(Nav.Uri, forceLoad: true);
+    }
+}

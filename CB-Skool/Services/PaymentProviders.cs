@@ -33,9 +33,11 @@ public interface IPaymentProvider
     Task<string> StartCheckoutAsync(Payment payment, string returnUrl);
 }
 
-public class PaymentProviderRegistry(IEnumerable<IPaymentProvider> providers)
+public class PaymentProviderRegistry(IEnumerable<IPaymentProvider> providers, ProviderSettingsService settings)
 {
-    public IPaymentProvider? Find(string method) => providers.FirstOrDefault(p => p.Supports(method));
+    /// <summary>A method is offered only when a provider supports it and a platform admin has it switched on (X5).</summary>
+    public IPaymentProvider? Find(string method) =>
+        settings.IsEnabled(method) ? providers.FirstOrDefault(p => p.Supports(method)) : null;
 
     public IEnumerable<PaymentMethodInfo> AvailableMethods => PaymentMethods.All.Where(m => Find(m.Id) is not null);
 }

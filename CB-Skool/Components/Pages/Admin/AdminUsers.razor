@@ -1,0 +1,115 @@
+@page "/admin/users"
+@attribute [Authorize(Policy = "PlatformAdmin")]
+@inject AppDbContext Db
+@inject UserManager<AppUser> UserManager
+@inject IEmailSender<AppUser> EmailSender
+@inject NavigationManager Nav
+@using System.Text
+@using Microsoft.AspNetCore.WebUtilities
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["x.nav.users"]</PageTitle>
+<AdminNav Active="users" />
+
+@if (message != "") { <div class="alert alert-success">@L[message]</div> }
+
+<form method="get" action="/admin/users" class="d-flex gap-2 mb-3">
+    <input name="q" value="@Q" class="form-control" placeholder="@L["x.search_users"]" />
+    <button type="submit" class="btn btn-outline-primary">@L["notifs.filter"]</button>
+</form>
+
+@if (selected is not null)
+{
+    <div class="card mb-3"><div class="card-body">
+        <h2 class="h5">@selected.DisplayName</h2>
+        <dl class="row mb-3">
+            <dt class="col-4">@L["f.email"]</dt><dd class="col-8" dir="ltr">@selected.Email</dd>
+            <dt class="col-4">@L["f.phone"]</dt><dd class="col-8" dir="ltr">@selected.PhoneNumber</dd>
+            <dt class="col-4">@L["x.account_type"]</dt><dd class="col-8">@L["x.type." + selected.AccountType]</dd>
+            <dt class="col-4">@L["x.joined"]</dt><dd class="col-8">@selected.CreatedUtc.ToString("yyyy-MM-dd")</dd>
+            <dt class="col-4">@L["pay.status"]</dt><dd class="col-8">@(selected.IsDisabled ? L["x.disabled"] : L["x.active"])</dd>
+        </dl>
+        <form method="post" @formname="admin-user" @onsubmit="Act" class="d-flex flex-wrap gap-2">
+            <AntiforgeryToken />
+            <input type="hidden" name="id" value="@selected.Id" />
+            @if (selected.IsPlatformAdmin) { <span class="text-muted small">@L["x.is_admin"]</span> }
+            else
+            {
+                <button type="submit" name="do" value="toggle" class="btn @(selected.IsDisabled ? "btn-success" : "btn-outline-danger")">@(selected.IsDisabled ? L["x.enable"] : L["x.disable"])</button>
+            }
+            @if (!string.IsNullOrEmpty(selected.Email))
+            {
+                <button type="submit" name="do" value="reset" class="btn btn-outline-primary">@L["x.reset_password"]</button>
+            }
+        </form>
+    </div></div>
+}
+
+<div class="table-responsive">
+    <table class="table align-middle">
+        <thead><tr><th>@L["f.name"]</th><th>@L["f.email"]</th><th>@L["f.phone"]</th><th>@L["x.account_type"]</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var u in users)
+            {
+                <tr class="@(u.IsDisabled ? "text-muted" : "")">
+                    <td>@u.DisplayName</td><td dir="ltr">@u.Email</td><td dir="ltr">@u.PhoneNumber</td>
+                    <td>@L["x.type." + u.AccountType]</td>
+                    <td><a href="@(Nav.GetUriWithQueryParameters(new Dictionary<string, object?> { ["user"] = u.Id }))">@L["x.open"]</a></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext? Http { get; set; }
+
+    [SupplyParameterFromQuery(Name = "q")] private string? Q { get; set; }
+    [SupplyParameterFromQuery(Name = "user")] private string? UserId { get; set; }
+    [SupplyParameterFromQuery(Name = "msg")] private string? Msg { get; set; }
+
+    private List<AppUser> users = [];
+    private AppUser? selected;
+    private string message = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        message = Msg ?? "";
+        var q = Db.Users.AsQueryable();
+        if (!string.IsNullOrWhiteSpace(Q))
+        {
+            var t = Q.Trim();
+            q = q.Where(u => u.DisplayName.Contains(t) || (u.Email != null && u.Email.Contains(t)) || (u.PhoneNumber != null && u.PhoneNumber.Contains(t)));
+        }
+        users = await q.OrderByDescending(u => u.CreatedUtc).Take(100).ToListAsync();
+        if (!string.IsNullOrEmpty(UserId)) selected = await Db.Users.FirstOrDefaultAsync(u => u.Id == UserId);
+    }
+
+    private string Posted(string key) =>
+        Http is { Request.HasFormContentType: true } h && h.Request.Form.TryGetValue(key, out var v) ? v.ToString() : "";
+
+    private async Task Act()
+    {
+        var user = await UserManager.FindByIdAsync(Posted("id"));
+        if (user is null) return;
+        string msg = "";
+        switch (Posted("do"))
+        {
+            case "toggle" when !user.IsPlatformAdmin:
+                user.IsDisabled = !user.IsDisabled;
+                await UserManager.UpdateAsync(user);
+                await UserManager.UpdateSecurityStampAsync(user); // signs the person out within a minute
+                msg = "x.saved";
+                break;
+            case "reset" when !string.IsNullOrEmpty(user.Email):
+                var token = await UserManager.GeneratePasswordResetTokenAsync(user);
+                var code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
+                var link = Nav.GetUriWithQueryParameters(Nav.ToAbsoluteUri("/reset-password").AbsoluteUri,
+                    new Dictionary<string, object?> { ["email"] = user.Email, ["code"] = code });
+                await EmailSender.SendPasswordResetLinkAsync(user, user.Email, System.Text.Encodings.Web.HtmlEncoder.Default.Encode(link));
+                msg = "x.reset_sent";
+                break;
+        }
+        Nav.NavigateTo($"/admin/users?user={Uri.EscapeDataString(user.Id)}&msg={msg}", forceLoad: true);
+    }
+}

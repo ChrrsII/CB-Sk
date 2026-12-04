@@ -66,6 +66,7 @@
         var locked = false;
         foreach (var user in candidates)
         {
+            if (user.IsDisabled) { error = "err.disabled"; return; }
             var result = await SignInManager.PasswordSignInAsync(user, password, Input.RememberMe, lockoutOnFailure: true);
             if (result.Succeeded)
             {

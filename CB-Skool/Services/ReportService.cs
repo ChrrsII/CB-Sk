@@ -85,9 +85,7 @@ public class ReportService(AppDbContext db, RosterService roster, WorkService wo
 
         await notifications.AddAsync(report.StudentId, NotificationTypes.WeeklyReportReady, name: courseTitle,
             groupId: null, url: $"/groups");
-        var parents = await db.StudentParentLinks.Where(l => l.StudentId == report.StudentId && l.RemovedUtc == null)
-            .Select(l => l.ParentId).ToListAsync();
-        foreach (var parentId in parents)
-            await notifications.AddAsync(parentId, NotificationTypes.WeeklyReportReady, name: courseTitle, studentId: report.StudentId, url: "/");
+        await notifications.AddForParentsAsync(report.StudentId, NotificationTypes.WeeklyReportReady, courseTitle,
+            $"/parent/child/{report.StudentId}/reports/{report.Id}");
     }
 }

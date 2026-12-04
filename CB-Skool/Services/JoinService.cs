@@ -148,6 +148,7 @@ public class PaymentService(AppDbContext db, PaymentProviderRegistry providers, 
 
             var buyer = await db.Users.Where(u => u.Id == payment.StudentId).Select(u => u.DisplayName).FirstAsync();
             await notifications.AddAsync(payment.StudentId, NotificationTypes.PaymentReceived, name: group.Name, groupId: group.Id, url: "/settings/payments");
+            await notifications.AddForParentsAsync(payment.StudentId, NotificationTypes.PaymentReceived, group.Name, $"/parent/child/{payment.StudentId}/payments");
             await notifications.AddAsync(group.OwnerId, NotificationTypes.PaymentReceived, name: buyer, groupId: group.Id, url: "/groups");
             return;
         }
@@ -172,6 +173,7 @@ public class PaymentService(AppDbContext db, PaymentProviderRegistry providers, 
 
         var student = await db.Users.Where(u => u.Id == payment.StudentId).Select(u => u.DisplayName).FirstAsync();
         await notifications.AddAsync(payment.StudentId, NotificationTypes.PaymentReceived, name: group.Name, groupId: group.Id, url: "/settings/payments");
+        await notifications.AddForParentsAsync(payment.StudentId, NotificationTypes.PaymentReceived, group.Name, $"/parent/child/{payment.StudentId}/payments");
         await notifications.AddAsync(group.OwnerId, NotificationTypes.PaymentReceived, name: student, groupId: group.Id, url: "/groups");
         await notifications.AddAsync(group.OwnerId, NotificationTypes.NewMember, name: student, groupId: group.Id, url: "/groups");
     }
@@ -186,5 +188,6 @@ public class PaymentService(AppDbContext db, PaymentProviderRegistry providers, 
         await notifications.AddAsync(payment.StudentId, NotificationTypes.PaymentFailed, name: payment.Group!.Name,
             groupId: payment.GroupId,
             url: payment.CourseId is null ? $"/g/{payment.Group.Slug}/join" : $"/g/{payment.Group.Slug}/classroom/{payment.CourseId}");
+        await notifications.AddForParentsAsync(payment.StudentId, NotificationTypes.PaymentFailed, payment.Group.Name, $"/parent/child/{payment.StudentId}/payments");
     }
 }

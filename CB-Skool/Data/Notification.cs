@@ -42,5 +42,11 @@ public static class NotificationTypes
     ];
 
     /// <summary>The switches a teacher sees in A4.</summary>
+    /// <summary>The switches a parent sees in R6, one set per child.</summary>
+    public static readonly string[] ForParent =
+    [
+        WorkGraded, WorkMissing, WorkLate, WeeklyReportReady, PaymentDue, PaymentReceived, PaymentFailed
+    ];
+
     public static readonly string[] ForTeacher = [JoinRequest, NewMember, WorkSubmitted, PaymentReceived];
 }

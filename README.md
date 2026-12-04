@@ -61,6 +61,18 @@ Password-reset emails are only written to the console log until a real sender re
 | T8 Weekly reports | `…/classroom/{id}/reports` | `GroupPages/Reports.razor`, `Services/ReportService.cs` |
 | T9 Event editor | `/g/{slug}/calendar/new`, `/{id}/edit` | `GroupPages/EventEditor.razor` |
 | T10 Attendance | `/g/{slug}/calendar/{id}/attendance` | `GroupPages/Attendance.razor` |
+| R1 Parent dashboard | `Components/Pages/Parent/ParentHome.razor` |
+| R2 Child performance | `Components/Pages/Parent/ChildCourse.razor` |
+| R3 Weekly reports | `Components/Pages/Parent/ChildReports.razor` |
+| R4 Child payments | `Components/Pages/Parent/ChildPayments.razor` |
+| R5 Parent notifications | `Components/Pages/Parent/ParentNotifications.razor` |
+| R6 Parent account | `Components/Pages/Parent/ParentAccount.razor` |
+| R7 Linked children | `Components/Pages/Parent/ParentChildren.razor` |
+| X1 Admin dashboard | `Components/Pages/Admin/AdminHome.razor` |
+| X2 Users | `Components/Pages/Admin/AdminUsers.razor` |
+| X3 Groups | `Components/Pages/Admin/AdminGroups.razor` |
+| X4 Payments and fees | `Components/Pages/Admin/AdminPayments.razor` (CSV: `Services/AdminExports.cs`) |
+| X5 Payment providers | `Components/Pages/Admin/AdminProviders.razor` |
 | G9 Join or pay | `/g/{slug}/join` (+ `/join/return`, `/dev/pay/{id}`) | `Components/Pages/Join.razor`, `JoinReturn.razor`, `DevPay.razor` |
 | R1 Parent dashboard (placeholder, lists linked children) | `/parent` | `Components/Pages/Parent/ParentHome.razor` |
 
@@ -168,6 +180,16 @@ After pulling, add one migration for everything since G9: `Add-Migration Learnin
 - The old inline Add event form and the Going-list attendance on the Event page were replaced by T9 and T10.
 
 After pulling, add one migration for everything since C1 to C7: `Add-Migration TeachingTools`, then `Update-Database` (if you have not migrated since G9, one migration covers it all).
+
+## Parent area and platform admin (R1-R7, X1-X5)
+
+- Run a migration for the new columns and tables: `Add-Migration ParentAndAdmin`, then `Update-Database`.
+- Make yourself a platform admin, then log in again:
+  `UPDATE AspNetUsers SET IsPlatformAdmin = 1 WHERE Email = 'you@example.com';`
+- A parent without an email sees only the email prompt (R6). Each parent page checks the child in the URL belongs to that parent.
+- X5 switches providers on or off; in Production every provider is off until enabled there. Keys are stored encrypted.
+- Payout requests are created from the earnings screen (S6, not built yet). For testing:
+  `INSERT INTO PayoutRequests (GroupId, AmountMinor, Currency, AccountDetails, Status, RequestedUtc) VALUES (1, 50000, 'EGP', 'Vodafone Cash 010...', 1, SYSUTCDATETIME());`
 
 ## How it works
 

@@ -38,7 +38,7 @@ public abstract class GroupPageBase : ComponentBase
         if (UserId != "")
             Me = await Db.GroupMembers.FirstOrDefaultAsync(m => m.GroupId == Group.Id && m.UserId == UserId);
 
-        if (requireMember && Me?.Status != GroupMemberStatus.Active)
+        if (requireMember && (Me?.Status != GroupMemberStatus.Active || Group.SuspendedUtc is not null))
         {
             Nav.NavigateTo($"/g/{Slug}/about");
             return false;

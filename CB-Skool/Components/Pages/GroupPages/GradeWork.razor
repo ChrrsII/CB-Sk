@@ -168,6 +168,7 @@
             sub.GradedUtc = DateTime.UtcNow;
             await Db.SaveChangesAsync();
             await Notifications.AddAsync(sub.StudentId, NotificationTypes.WorkGraded, name: item.Title, groupId: Group!.Id, url: $"{CourseUrl}/work/assignment/{item.Id}");
+            await Notifications.AddForParentsAsync(sub.StudentId, NotificationTypes.WorkGraded, item.Title, $"/parent/child/{sub.StudentId}/courses/{CourseId}");
             saved = true;
             return;
         }
@@ -188,7 +189,10 @@
             attempt.NeedsGrading = questions.Any(q => QuizRules.IsManual(q.Type) && answers.FirstOrDefault(a => a.QuestionId == q.Id)?.Points is null);
             await Db.SaveChangesAsync();
             if (wasWaiting && !attempt.NeedsGrading)
+            {
                 await Notifications.AddAsync(attempt.StudentId, NotificationTypes.WorkGraded, name: item.Title, groupId: Group!.Id, url: $"{CourseUrl}/work/quiz/{item.Id}/result/{attempt.Id}");
+                await Notifications.AddForParentsAsync(attempt.StudentId, NotificationTypes.WorkGraded, item.Title, $"/parent/child/{attempt.StudentId}/courses/{CourseId}");
+            }
             saved = true;
         }
     }

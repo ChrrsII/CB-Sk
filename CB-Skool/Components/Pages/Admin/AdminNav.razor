@@ -1,0 +1,11 @@
+<ul class="nav nav-pills mb-3 flex-wrap">
+    <li class="nav-item"><a class="nav-link @(Active == "home" ? "active" : "")" href="/admin">@L["x.nav.home"]</a></li>
+    <li class="nav-item"><a class="nav-link @(Active == "users" ? "active" : "")" href="/admin/users">@L["x.nav.users"]</a></li>
+    <li class="nav-item"><a class="nav-link @(Active == "groups" ? "active" : "")" href="/admin/groups">@L["x.nav.groups"]</a></li>
+    <li class="nav-item"><a class="nav-link @(Active == "payments" ? "active" : "")" href="/admin/payments">@L["x.nav.payments"]</a></li>
+    <li class="nav-item"><a class="nav-link @(Active == "providers" ? "active" : "")" href="/admin/providers">@L["x.nav.providers"]</a></li>
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public string Active { get; set; } = "";
+}

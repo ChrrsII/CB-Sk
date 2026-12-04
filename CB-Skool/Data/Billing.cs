@@ -57,3 +57,26 @@ public class Subscription
     public string Currency { get; set; } = "EGP";
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
 }
+
+public enum PayoutStatus
+{
+    Requested = 1,
+    Paid = 2
+}
+
+/// <summary>A Teacher's request to be paid out (created from the earnings screen S6). Platform admins mark it paid in X4.</summary>
+public class PayoutRequest
+{
+    public int Id { get; set; }
+    public int GroupId { get; set; }
+    public Group? Group { get; set; }
+    public long AmountMinor { get; set; }
+    public string Currency { get; set; } = "EGP";
+
+    /// <summary>Bank or wallet details the Teacher entered.</summary>
+    public string? AccountDetails { get; set; }
+    public PayoutStatus Status { get; set; } = PayoutStatus.Requested;
+    public DateTime RequestedUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? PaidUtc { get; set; }
+    public string? Reference { get; set; }
+}

@@ -1,50 +1,165 @@
 @page "/parent"
 @attribute [Authorize(Policy = "Parent")]
-@inject AppDbContext Db
-@inject AuthenticationStateProvider AuthProvider
+@inherits ParentPageBase
+@inject WorkService Work
+@using System.Text.Json
 @using Microsoft.EntityFrameworkCore
 
 <PageTitle>@L["parent.title"]</PageTitle>
-<h1>@L["parent.title"]</h1>
 
-<h2 class="h5 mt-4">@L["parent.children"]</h2>
-@if (links.Count == 0)
+@if (ready)
 {
-    <p class="text-muted">@L["parent.empty"]</p>
-}
-else
-{
-    <ul class="list-group">
-        @foreach (var link in links)
+    <ParentNav Active="home" />
+
+    @if (Children.Count == 0)
+    {
+        <p class="text-muted">@L["parent.empty"]</p>
+    }
+    else if (child is not null)
+    {
+        @if (Children.Count > 1)
         {
-            <li class="list-group-item d-flex justify-content-between">
-                <strong>@link.Student!.DisplayName</strong>
-                <span class="text-muted">@L.Format("parent.roleline", RoleName(link))</span>
-            </li>
+            <form method="get" action="/parent" class="d-flex gap-2 mb-3">
+                <select name="child" class="form-select w-auto">
+                    @foreach (var c in Children)
+                    {
+                        <option value="@c.StudentId" selected="@(c.StudentId == child.StudentId)">@c.Name</option>
+                    }
+                </select>
+                <button type="submit" class="btn btn-outline-primary">@L["r.switch"]</button>
+            </form>
         }
-    </ul>
+        <h1 class="h3">@child.Name</h1>
+        <div class="text-muted mb-3">@L.Format("parent.roleline", L.ParentRoleName(child.Role, child.RoleText))</div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+                <div class="small text-muted">@L["r.scores"]</div>
+                <div class="fs-4 fw-bold">@($"{earned:0.##} / {possible:0.##}")</div>
+                <div class="small text-muted">@L["r.scores.note"]</div>
+            </div></div></div>
+            <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+                <div class="small text-muted">@L["r.attendance"]</div>
+                <div class="fs-4 fw-bold">@(attendanceTotal == 0 ? "—" : $"{attendancePresent} / {attendanceTotal}")</div>
+            </div></div></div>
+            <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+                <div class="small text-muted">@L["r.missing"]</div>
+                <div class="fs-4 fw-bold @(missing > 0 ? "text-danger" : "")">@missing</div>
+            </div></div></div>
+            <div class="col-6 col-lg-3"><div class="card h-100"><div class="card-body">
+                <div class="small text-muted">@L["r.late"]</div>
+                <div class="fs-4 fw-bold @(late > 0 ? "text-warning" : "")">@late</div>
+            </div></div></div>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-12 col-lg-6">
+                <div class="card h-100">
+                    <div class="card-header fw-bold">@L["r.groups_courses"]</div>
+                    <ul class="list-group list-group-flush">
+                        @if (groups.Count == 0) { <li class="list-group-item text-muted">@L["r.none_yet"]</li> }
+                        @foreach (var g in groups)
+                        {
+                            <li class="list-group-item">
+                                <div class="fw-semibold">@g.Name</div>
+                                @foreach (var c in courses.Where(c => c.GroupId == g.Id))
+                                {
+                                    <div><a href="@($"/parent/child/{child.StudentId}/courses/{c.Id}")">@c.Title</a></div>
+                                }
+                            </li>
+                        }
+                    </ul>
+                </div>
+            </div>
+            <div class="col-12 col-lg-6">
+                <div class="card mb-3">
+                    <div class="card-header fw-bold">@L["r.latest_report"]</div>
+                    <div class="card-body">
+                        @if (report is null) { <span class="text-muted">@L["reports.empty"]</span> }
+                        else { <a href="@($"/parent/child/{child.StudentId}/reports/{report.Id}")">@L["reports.week_of"] @report.WeekStart.ToString("yyyy-MM-dd")</a> }
+                    </div>
+                </div>
+                <div class="card mb-3">
+                    <div class="card-header fw-bold">@L["r.next_payment"]</div>
+                    <div class="card-body">
+                        @if (nextDue is null) { <span class="text-muted">@L["r.no_payment_due"]</span> }
+                        else { <span>@Money.Format(nextDue.PriceMinor, nextDue.Currency) · @(nextDue.NextDueUtc is null ? "" : Local(nextDue.NextDueUtc.Value).ToString("yyyy-MM-dd"))</span> }
+                        @if (failedPayments > 0) { <div class="text-danger small mt-1">@L.Format("r.failed_payments", failedPayments)</div> }
+                        <div class="mt-1"><a href="@($"/parent/child/{child.StudentId}/payments")">@L["r.child.payments"]</a></div>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header fw-bold">@L["r.latest_notifs"]</div>
+                    <ul class="list-group list-group-flush">
+                        @if (notifs.Count == 0) { <li class="list-group-item text-muted">@L["notifs.empty"]</li> }
+                        @foreach (var n in notifs)
+                        {
+                            <li class="list-group-item"><a class="text-reset text-decoration-none" href="@($"/notifications/{n.Id}/open")">@TextOf(n)</a></li>
+                        }
+                    </ul>
+                </div>
+            </div>
+        </div>
+    }
 }
 
 @code {
-    private List<StudentParentLink> links = [];
+    [SupplyParameterFromQuery(Name = "child")] private string? childQuery { get; set; }
+
+    private bool ready;
+    private ChildInfo? child;
+    private List<Group> groups = [];
+    private List<Course> courses = [];
+    private decimal earned, possible;
+    private int missing, late, attendancePresent, attendanceTotal, failedPayments;
+    private WeeklyReport? report;
+    private Subscription? nextDue;
+    private List<Notification> notifs = [];
 
     protected override async Task OnInitializedAsync()
     {
-        var user = (await AuthProvider.GetAuthenticationStateAsync()).User;
-        var id = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-        if (id is null) return;
+        if (!await LoadParentAsync()) return;
+        ready = true;
+        child = Children.FirstOrDefault(c => c.StudentId == childQuery) ?? Children.FirstOrDefault();
+        if (child is null) return;
+        var sid = child.StudentId;
 
-        links = await Db.StudentParentLinks
-            .Include(l => l.Student)
-            .Where(l => l.ParentId == id && l.RemovedUtc == null)
-            .OrderBy(l => l.Student!.DisplayName)
-            .ToListAsync();
+        groups = await Db.GroupMembers.Where(m => m.UserId == sid && m.Status == GroupMemberStatus.Active && m.Group!.SuspendedUtc == null)
+            .Select(m => m.Group!).OrderBy(g => g.Name).ToListAsync();
+        var groupIds = groups.Select(g => g.Id).ToList();
+        var bought = (await Db.CoursePurchases.Where(p => p.StudentId == sid).Select(p => p.CourseId).ToListAsync()).ToHashSet();
+        courses = (await Db.Courses.Where(c => groupIds.Contains(c.GroupId) && c.IsPublished).OrderBy(c => c.SortOrder).ToListAsync())
+            .Where(c => CourseRules.HasAccess(c, false, bought.Contains(c.Id))).ToList();
+
+        // Raw scores: points earned out of points possible, counting graded items only.
+        foreach (var c in courses)
+        {
+            var rows = await Work.GetRowsAsync(c.Id, sid);
+            missing += rows.Count(r => r.Status == WorkStatus.Missing);
+            late += rows.Count(r => r.Status == WorkStatus.Late);
+            var graded = rows.Where(r => r.Score is not null).ToList();
+            earned += graded.Sum(r => r.Score!.Value);
+            possible += graded.Sum(r => r.Max);
+        }
+
+        attendanceTotal = await Db.EventAttendances.CountAsync(a => a.UserId == sid);
+        attendancePresent = await Db.EventAttendances.CountAsync(a => a.UserId == sid && a.Present);
+        report = await Db.WeeklyReports.Where(r => r.StudentId == sid && r.Status == ReportStatus.Sent).OrderByDescending(r => r.WeekStart).FirstOrDefaultAsync();
+        nextDue = await Db.Subscriptions.Where(s => s.StudentId == sid && s.Status != SubscriptionStatus.Cancelled && s.NextDueUtc != null)
+            .OrderBy(s => s.NextDueUtc).FirstOrDefaultAsync();
+        failedPayments = await Db.Payments.CountAsync(p => p.StudentId == sid && p.Status == PaymentStatus.Failed);
+        notifs = await Db.Notifications.Where(n => n.RecipientId == ParentId && n.StudentId == sid).OrderByDescending(n => n.CreatedUtc).Take(3).ToListAsync();
     }
 
-    private string RoleName(StudentParentLink l) => l.ParentRole switch
+    private string TextOf(Notification n)
     {
-        ParentRole.Father => L["role.father"],
-        ParentRole.Mother => L["role.mother"],
-        _ => string.IsNullOrWhiteSpace(l.ParentRoleText) ? L["role.other"] : l.ParentRoleText
-    };
+        var name = "";
+        if (!string.IsNullOrEmpty(n.DataJson))
+        {
+            try { using var doc = JsonDocument.Parse(n.DataJson); if (doc.RootElement.TryGetProperty("name", out var p)) name = p.GetString() ?? ""; }
+            catch (JsonException) { }
+        }
+        var key = "notif.text." + n.Type;
+        return L[key] == key ? n.Type : L.Format(key, name);
+    }
 }

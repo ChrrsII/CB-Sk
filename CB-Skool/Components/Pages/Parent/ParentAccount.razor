@@ -1,0 +1,162 @@
+@page "/parent/account"
+@attribute [Authorize(Policy = "Parent")]
+@inherits ParentPageBase
+@inject UserManager<AppUser> UserManager
+@inject SignInManager<AppUser> SignInManager
+@inject RegistrationService Registration
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>@L["r.nav.account"]</PageTitle>
+
+@if (user is not null)
+{
+    <ParentNav Active="account" />
+
+    @if (!hasEmail)
+    {
+        <div class="alert alert-warning">@L["r.email_needed"]</div>
+    }
+    @foreach (var e in errors) { <div class="alert alert-danger">@L[e]</div> }
+    @if (saved != "") { <div class="alert alert-success">@L["settings.saved"]</div> }
+
+    <form method="post" @formname="parent-account" @onsubmit="Act" style="max-width: 640px">
+        <AntiforgeryToken />
+        <div class="card mb-3"><div class="card-body">
+            <div class="mb-3"><label class="form-label">@L["f.name"]</label>
+                <input name="name" class="form-control" value="@user.DisplayName" disabled="@(!hasEmail)" /></div>
+            <div class="mb-3"><label class="form-label">@L["f.phone"]</label>
+                <input class="form-control" dir="ltr" value="@user.PhoneNumber" readonly /></div>
+            <div class="mb-3"><label class="form-label">@L["f.email"]</label>
+                <input name="email" type="email" class="form-control" dir="ltr" value="@(user.Email ?? "")" /></div>
+            @if (hasEmail)
+            {
+                <div class="mb-3"><label class="form-label">@L["settings.language"]</label>
+                    <select name="lang" class="form-select">
+                        <option value="ar" selected="@(user.Language == "ar")">العربية</option>
+                        <option value="en" selected="@(user.Language == "en")">English</option>
+                    </select></div>
+            }
+            <button type="submit" name="do" value="profile" class="btn btn-primary">@L["settings.save"]</button>
+        </div></div>
+
+        @if (hasEmail)
+        {
+            <div class="card mb-3"><div class="card-body">
+                <h2 class="h5">@L["settings.password"]</h2>
+                <div class="mb-2"><input name="cur" type="password" class="form-control" placeholder="@L["settings.pass.current"]" autocomplete="current-password" /></div>
+                <div class="mb-2"><input name="new" type="password" class="form-control" placeholder="@L["settings.pass.new"]" autocomplete="new-password" /></div>
+                <div class="mb-3"><input name="confirm" type="password" class="form-control" placeholder="@L["settings.pass.confirm"]" autocomplete="new-password" /></div>
+                <button type="submit" name="do" value="password" class="btn btn-outline-primary">@L["settings.password"]</button>
+            </div></div>
+
+            <div class="card mb-3"><div class="card-body">
+                <h2 class="h5">@L["r.child_switches"]</h2>
+                @foreach (var c in Children)
+                {
+                    <div class="fw-semibold mt-3">@c.Name</div>
+                    @foreach (var t in NotificationTypes.ForParent)
+                    {
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="@($"sw_{c.StudentId}_{t}")" name="@($"sw_{c.StudentId}_{t}")" value="1" checked="@(!off.Contains((c.StudentId, t)))" />
+                            <label class="form-check-label" for="@($"sw_{c.StudentId}_{t}")">@L["notif.name." + t]</label>
+                        </div>
+                    }
+                }
+                @if (Children.Count == 0) { <p class="text-muted mb-0">@L["parent.empty"]</p> }
+                else { <button type="submit" name="do" value="switches" class="btn btn-outline-primary mt-3">@L["settings.save"]</button> }
+            </div></div>
+        }
+    </form>
+}
+
+@code {
+    private AppUser? user;
+    private bool hasEmail;
+    private string saved = "";
+    private List<string> errors = [];
+    private HashSet<(string, string)> off = [];
+
+    [SupplyParameterFromQuery(Name = "saved")] private string? savedQuery { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await LoadParentAsync(allowWithoutEmail: true)) return;
+        saved = savedQuery ?? "";
+        user = await UserManager.FindByIdAsync(ParentId);
+        hasEmail = !string.IsNullOrWhiteSpace(user?.Email);
+        var rows = await Db.NotificationSettings.Where(s => s.UserId == ParentId && !s.IsEnabled && s.StudentId != null)
+            .Select(s => new { s.StudentId, s.Type }).ToListAsync();
+        off = rows.Select(r => (r.StudentId!, r.Type)).ToHashSet();
+    }
+
+    private async Task Act()
+    {
+        if (!await LoadParentAsync(allowWithoutEmail: true)) return;
+        user = await UserManager.FindByIdAsync(ParentId);
+        if (user is null) return;
+        hasEmail = !string.IsNullOrWhiteSpace(user.Email);
+        errors = [];
+
+        switch (Posted("do"))
+        {
+            case "profile": await SaveProfile(); break;
+            case "password" when hasEmail: await SavePassword(); break;
+            case "switches" when hasEmail: await SaveSwitches(); break;
+        }
+    }
+
+    private async Task SaveProfile()
+    {
+        var email = Posted("email").Trim();
+        if (!RegistrationService.IsValidEmail(email)) { errors.Add("err.email"); return; }
+        if (await Registration.EmailTakenAsync(email, user!.Id)) { errors.Add("err.email_taken"); return; }
+
+        if (hasEmail)
+        {
+            var name = Posted("name").Trim();
+            if (name.Length == 0) { errors.Add("err.name"); return; }
+            user!.DisplayName = name;
+            var lang = Posted("lang");
+            if (Loc.Supported.Contains(lang)) user.Language = lang;
+        }
+        if (!string.Equals(user!.Email, email, StringComparison.OrdinalIgnoreCase))
+        {
+            var r1 = await UserManager.SetEmailAsync(user, email);
+            if (!r1.Succeeded) { errors.AddRange(r1.Errors.Select(e => e.Description)); return; }
+            var r2 = await UserManager.SetUserNameAsync(user, email);
+            if (!r2.Succeeded) { errors.AddRange(r2.Errors.Select(e => e.Description)); return; }
+        }
+        var up = await UserManager.UpdateAsync(user);
+        if (!up.Succeeded) { errors.AddRange(up.Errors.Select(e => e.Description)); return; }
+        await SignInManager.RefreshSignInAsync(user);
+        Nav.NavigateTo($"/culture?lang={user.Language}&returnUrl=" + Uri.EscapeDataString("/parent/account?saved=1"), forceLoad: true);
+    }
+
+    private async Task SavePassword()
+    {
+        var n = Posted("new");
+        if (n.Length < 8) { errors.Add("err.pass_short"); return; }
+        if (n != Posted("confirm")) { errors.Add("err.pass_mismatch"); return; }
+        var r = await UserManager.ChangePasswordAsync(user!, Posted("cur"), n);
+        if (!r.Succeeded)
+        {
+            if (r.Errors.Any(e => e.Code == "PasswordMismatch")) errors.Add("err.pass_wrong");
+            else errors.AddRange(r.Errors.Select(e => e.Description));
+            return;
+        }
+        await SignInManager.RefreshSignInAsync(user!);
+        Nav.NavigateTo("/parent/account?saved=1", forceLoad: true);
+    }
+
+    private async Task SaveSwitches()
+    {
+        var ids = Children.Select(c => c.StudentId).ToList();
+        await Db.NotificationSettings.Where(s => s.UserId == ParentId && s.StudentId != null && ids.Contains(s.StudentId)).ExecuteDeleteAsync();
+        foreach (var c in Children)
+            foreach (var t in NotificationTypes.ForParent)
+                if (Posted($"sw_{c.StudentId}_{t}") != "1")
+                    Db.NotificationSettings.Add(new NotificationSetting { UserId = ParentId, Type = t, StudentId = c.StudentId, IsEnabled = false });
+        await Db.SaveChangesAsync();
+        Nav.NavigateTo("/parent/account?saved=1", forceLoad: true);
+    }
+}

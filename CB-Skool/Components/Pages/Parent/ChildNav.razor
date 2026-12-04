@@ -1,0 +1,13 @@
+<div class="mb-3">
+    <a href="@($"/parent?child={Child.StudentId}")">← @Child.Name</a>
+    <ul class="nav nav-tabs mt-2">
+        <li class="nav-item"><a class="nav-link @(Active == "courses" ? "active" : "")" href="@($"/parent?child={Child.StudentId}")">@L["r.child.performance"]</a></li>
+        <li class="nav-item"><a class="nav-link @(Active == "reports" ? "active" : "")" href="@($"/parent/child/{Child.StudentId}/reports")">@L["r.child.reports"]</a></li>
+        <li class="nav-item"><a class="nav-link @(Active == "payments" ? "active" : "")" href="@($"/parent/child/{Child.StudentId}/payments")">@L["r.child.payments"]</a></li>
+    </ul>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ChildInfo Child { get; set; } = default!;
+    [Parameter, EditorRequired] public string Active { get; set; } = "";
+}

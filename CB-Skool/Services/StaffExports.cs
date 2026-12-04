@@ -75,7 +75,7 @@ public static class StaffExports
         return await db.Courses.FirstOrDefaultAsync(c => c.Id == courseId && c.GroupId == group.Id);
     }
 
-    private static IResult Csv(List<string[]> rows, string fileName)
+    internal static IResult Csv(List<string[]> rows, string fileName)
     {
         var sb = new StringBuilder();
         foreach (var r in rows) sb.AppendLine(string.Join(",", r.Select(Cell)));
