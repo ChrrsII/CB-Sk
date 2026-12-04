@@ -235,7 +235,7 @@
         var language = Loc.Supported.Contains(p.Language) ? p.Language! : user.Language;
         var timeZone = TimeZones.Contains(p.TimeZone) ? p.TimeZone! : user.TimeZone;
 
-        var avatarError = await Avatars.ApplyAsync(user, Http?.Request.Form.Files["avatar"], Http?.Request.Form["removeavatar"] == "1");
+        var avatarError = await Avatars.ApplyAsync(user, Http?.Request.Form.Files["avatar"], Http?.Request.Form["removeavatar"].ToString() == "1");
         if (avatarError is not null) { profileErrors.Add(avatarError); return; }
 
         user.DisplayName = name;
