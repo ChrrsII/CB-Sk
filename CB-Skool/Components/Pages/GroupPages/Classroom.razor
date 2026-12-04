@@ -70,6 +70,10 @@
                             @if (!open)
                             {
                                 <div class="small text-muted">@LockReason(c)</div>
+                                @if (c.Access == CourseAccess.BuyNow && Me?.Role == GroupRole.Student)
+                                {
+                                    <a class="btn btn-primary mt-2" href="@($"/g/{Slug}/classroom/{c.Id}/buy")">@L["course.buy"] · @Money.Format(c.PriceMinor, Group!.Currency)</a>
+                                }
                             }
                             else if (!IsStaff)
                             {
