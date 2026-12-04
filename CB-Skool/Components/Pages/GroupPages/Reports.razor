@@ -1,7 +1,7 @@
 @page "/g/{Slug}/classroom/{CourseId:int}/reports"
 @attribute [Authorize]
 @inherits CoursePageBase
-@inject ReportService Reports
+@inject ReportService ReportSvc
 @using System.Globalization
 @using Microsoft.EntityFrameworkCore
 
@@ -142,7 +142,7 @@
             case "generate":
             {
                 var tz = Http.User.FindFirst("time_zone")?.Value ?? "Africa/Cairo";
-                var n = await Reports.GenerateDraftsAsync(Course!, Group!, week, tz, L.Lang);
+                var n = await ReportSvc.GenerateDraftsAsync(Course!, Group!, week, tz, L.Lang);
                 notice = L.Format("t8.generated", n);
                 await LoadAsync();
                 break;
@@ -155,7 +155,7 @@
                 var note = Posted("n_" + id)?.Trim();
                 r.TeacherNote = string.IsNullOrEmpty(note) ? null : Cut(note, 2000);
                 await Db.SaveChangesAsync();
-                if (verb == "send") { await Reports.SendAsync(r, Course!.Title); notice = L["t8.sent_ok"]; }
+                if (verb == "send") { await ReportSvc.SendAsync(r, Course!.Title); notice = L["t8.sent_ok"]; }
                 else notice = L["saved"];
                 await LoadAsync();
                 break;
@@ -168,7 +168,7 @@
                     var note = Posted("n_" + r.Id)?.Trim();
                     r.TeacherNote = string.IsNullOrEmpty(note) ? null : Cut(note, 2000);
                     await Db.SaveChangesAsync();
-                    await Reports.SendAsync(r, Course!.Title);
+                    await ReportSvc.SendAsync(r, Course!.Title);
                 }
                 notice = L["t8.sent_ok"];
                 await LoadAsync();
