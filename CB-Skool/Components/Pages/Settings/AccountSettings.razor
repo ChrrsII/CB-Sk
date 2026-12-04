@@ -4,6 +4,7 @@
 @inject SignInManager<AppUser> SignInManager
 @inject RegistrationService Registration
 @inject AppDbContext Db
+@inject AvatarService Avatars
 @inject AuthenticationStateProvider AuthProvider
 @inject NavigationManager Nav
 @using Microsoft.AspNetCore.Localization
@@ -28,7 +29,19 @@
         <div class="card-header">@L["settings.profile"]</div>
         <div class="card-body">
             <Errors Keys="profileErrors" />
-            <EditForm Model="Profile" method="post" OnSubmit="SaveProfile" FormName="profile">
+            <EditForm Model="Profile" method="post" OnSubmit="SaveProfile" FormName="profile" enctype="multipart/form-data">
+                <div class="d-flex align-items-center gap-3 mb-3">
+                    <Avatar UserId="@user.Id" Name="@user.DisplayName" FileName="@user.AvatarFile" Size="72" />
+                    <div>
+                        <label class="form-label small mb-1" for="avatar">@L["avatar.change"]</label>
+                        <input id="avatar" type="file" name="avatar" accept="image/png,image/jpeg,image/webp,image/gif" class="form-control form-control-sm" />
+                        <div class="form-text">@L["avatar.hint"]</div>
+                        @if (!string.IsNullOrEmpty(user.AvatarFile))
+                        {
+                            <div class="form-check mt-1"><input class="form-check-input" type="checkbox" id="rmavatar" name="removeavatar" value="1" /><label class="form-check-label small" for="rmavatar">@L["avatar.remove"]</label></div>
+                        }
+                    </div>
+                </div>
                 <div class="mb-3">
                     <label class="form-label" for="name">@L["f.name"]</label>
                     <InputText id="name" @bind-Value="Profile.Name" class="form-control" />
@@ -165,10 +178,10 @@
     [SupplyParameterFromQuery] private string? Saved { get; set; }
 
     // The framework can set a form property back to null after the async load, so each model is rebuilt on demand.
-    [SupplyParameterFromForm(FormName = "profile")] private ProfileInput? ProfileForm { get; set; }
-    [SupplyParameterFromForm(FormName = "parent")] private ParentInput? ParentForm { get; set; }
-    [SupplyParameterFromForm(FormName = "password")] private PasswordInput? PasswordForm { get; set; }
-    [SupplyParameterFromForm(FormName = "delete-account")] private DeleteInput? DeleteForm { get; set; }
+    [SupplyParameterFromForm(FormName = "profile", Name = "Profile")] private ProfileInput? ProfileForm { get; set; }
+    [SupplyParameterFromForm(FormName = "parent", Name = "Parent")] private ParentInput? ParentForm { get; set; }
+    [SupplyParameterFromForm(FormName = "password", Name = "Password")] private PasswordInput? PasswordForm { get; set; }
+    [SupplyParameterFromForm(FormName = "delete-account", Name = "Delete")] private DeleteInput? DeleteForm { get; set; }
 
     private ProfileInput Profile => ProfileForm ??= new ProfileInput
     {
@@ -221,6 +234,9 @@
 
         var language = Loc.Supported.Contains(p.Language) ? p.Language! : user.Language;
         var timeZone = TimeZones.Contains(p.TimeZone) ? p.TimeZone! : user.TimeZone;
+
+        var avatarError = await Avatars.ApplyAsync(user, Http?.Request.Form.Files["avatar"], Http?.Request.Form["removeavatar"] == "1");
+        if (avatarError is not null) { profileErrors.Add(avatarError); return; }
 
         user.DisplayName = name;
         user.Bio = string.IsNullOrWhiteSpace(p.Bio) ? null : p.Bio.Trim();

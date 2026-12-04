@@ -360,4 +360,5 @@ MigrationBackup/
 .ionide/
 
 # Fody - auto-generated XML schema
-FodyWeavers.xsdCB-Skool/App_Data/
+FodyWeavers.xsd
+CB-Skool/App_Data/
