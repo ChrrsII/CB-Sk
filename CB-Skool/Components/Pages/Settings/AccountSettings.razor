@@ -11,6 +11,9 @@
 
 <PageTitle>@L["settings.title"]</PageTitle>
 
+@if (user is not null)
+{
+
 <div class="form-card" style="max-width: 640px">
     <SettingsNav />
     <h1 class="h3 mb-3">@L["settings.title"]</h1>
@@ -148,6 +151,8 @@
         </div>
     </div>
 </div>
+
+}
 
 @code {
     private static readonly string[] TimeZones =
