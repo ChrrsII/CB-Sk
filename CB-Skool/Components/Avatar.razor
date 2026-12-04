@@ -1,0 +1,18 @@
+@* A round profile picture, or the first letter of the name when there is none. *@
+@if (!string.IsNullOrEmpty(FileName))
+{
+    <img src="@($"/avatar/{UserId}?v={Uri.EscapeDataString(FileName!)}")" alt="@Name" class="rounded-circle" style="width: @(Size)px; height: @(Size)px; object-fit: cover" />
+}
+else
+{
+    <div class="avatar" style="width: @(Size)px; height: @(Size)px; line-height: @(Size)px">@Initial</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string UserId { get; set; } = "";
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public string? FileName { get; set; }
+    [Parameter] public int Size { get; set; } = 48;
+
+    private string Initial => string.IsNullOrWhiteSpace(Name) ? "?" : Name.Trim()[..1].ToUpperInvariant();
+}

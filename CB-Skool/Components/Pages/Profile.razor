@@ -20,7 +20,7 @@ else
     <PageTitle>@profile.DisplayName</PageTitle>
 
     <div class="d-flex align-items-center gap-3 mb-4">
-        <div class="avatar">@Initial(profile.DisplayName)</div>
+        <Avatar UserId="@profile.Id" Name="@profile.DisplayName" FileName="@profile.AvatarFile" Size="64" />
         <div>
             <h1 class="h3 mb-0">@profile.DisplayName</h1>
             <div class="text-muted small">@L.Format("profile.since", profile.CreatedUtc.ToString("d MMMM yyyy", CultureInfo.CurrentUICulture))</div>

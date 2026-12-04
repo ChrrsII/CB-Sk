@@ -195,6 +195,7 @@ After pulling, add one migration for everything since C1 to C7: `Add-Migration T
 
 - New migration: `Add-Migration AttachmentsAndPosting`, then `Update-Database` (adds the Attachments table and Group.PostPermission).
 - Uploaded files are stored in `CB-Skool/App_Data/uploads` (not in git; back this folder up). Limits: 5 files per upload, 20 per item, 10 MB each. Served only to members who may see the post, lesson, assignment or hand-in (`Services/AttachmentEndpoints.cs`).
+- Profile pictures: Settings > Account. Files in `CB-Skool/App_Data/avatars`, served at `/avatar/{userId}`; adds `AppUser.AvatarFile`, so it needs a migration too.
 - Group settings (`/g/{slug}/settings`, owner only): who can start a new post.
 - Quiz timer bug: the deadline was sent without a UTC marker, so the browser read it as local time and submitted at once. Fixed in `QuizTake.razor`.
 - Login: an unclaimed parent account now gets its own message pointing to `/parent/claim`.

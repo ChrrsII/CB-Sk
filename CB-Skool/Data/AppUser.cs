@@ -21,6 +21,9 @@ public class AppUser : IdentityUser
     public string Language { get; set; } = "ar";
     public string TimeZone { get; set; } = "Africa/Cairo";
     public string? Bio { get; set; }
+
+    /// <summary>File name of the profile picture in App_Data/avatars. Empty means the initial letter is shown.</summary>
+    public string? AvatarFile { get; set; }
     public string? City { get; set; }
 
     /// <summary>When true, the city shows on the group Map (G7).</summary>
