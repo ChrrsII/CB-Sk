@@ -18,6 +18,7 @@
             · @L["work.max"]: @item.MaxScore.ToString("0.##")
         </div>
         @if (!string.IsNullOrWhiteSpace(item.Instructions)) { <p style="white-space: pre-wrap">@item.Instructions</p> }
+        <Attachments Items="workFiles" />
         @if (files.Count > 0)
         {
             <ul>@foreach (var f in files) { <li><a href="@f.Url" target="_blank" rel="noopener noreferrer">@f.Title</a></li> }</ul>
@@ -29,6 +30,7 @@
                 <div class="fw-bold">@L["assign.yours"] · @Local(sub.SubmittedUtc).ToString("yyyy-MM-dd HH:mm") @if (sub.IsLate) { <span class="badge text-bg-warning">@L["work.status.Late"]</span> }</div>
                 @if (!string.IsNullOrWhiteSpace(sub.Text)) { <div style="white-space: pre-wrap">@sub.Text</div> }
                 @if (!string.IsNullOrWhiteSpace(sub.LinkUrl)) { <div><a href="@sub.LinkUrl" target="_blank" rel="noopener noreferrer nofollow" dir="ltr">@sub.LinkUrl</a></div> }
+                <Attachments Items="myFiles" />
             </div>
         }
         @if (sub?.Status is SubmissionStatus.Graded or SubmissionStatus.Returned)
@@ -47,7 +49,7 @@
         }
         else
         {
-            <form method="post" @formname="assignment" @onsubmit="Submit">
+            <form method="post" @formname="assignment" @onsubmit="Submit" enctype="multipart/form-data">
                 <AntiforgeryToken />
                 <div class="mb-3">
                     <label class="form-label" for="text">@L["assign.text"]</label>
@@ -58,6 +60,7 @@
                     <input id="link" name="link" class="form-control" dir="ltr" maxlength="500" value="@(Posted("link") ?? sub?.LinkUrl)" />
                     <div class="form-text">@L["assign.link.help"]</div>
                 </div>
+                <FilePicker />
                 <button type="submit" class="btn btn-primary">@(sub is null ? L["assign.submit"] : L["assign.resubmit"])</button>
             </form>
         }
@@ -86,9 +89,12 @@
         if (item is null) return;
         files = ParseLinks(item.FilesText);
         sub = await Db.WorkSubmissions.FirstOrDefaultAsync(s => s.WorkItemId == item.Id && s.StudentId == UserId);
+        workFiles = await Attach.ListAsync("work", item.Id);
+        myFiles = sub is null ? [] : await Attach.ListAsync("submission", sub.Id);
     }
 
     /// <summary>Students can turn in until grading. A returned piece can be resubmitted when the teacher allows it.</summary>
+    private List<Attachment> workFiles = [], myFiles = [];
     private bool CanSubmit(out string? closedReason)
     {
         closedReason = null;
@@ -104,7 +110,8 @@
         if (item is null || !CanSubmit(out _)) return;
         var text = Posted("text")?.Trim();
         var link = Posted("link")?.Trim();
-        if (string.IsNullOrEmpty(text) && string.IsNullOrEmpty(link)) { error = "err.assign_empty"; return; }
+        var hasFiles = Http.Request.Form.Files.Any(f => f.Length > 0);
+        if (string.IsNullOrEmpty(text) && string.IsNullOrEmpty(link) && !hasFiles && sub is null) { error = "err.assign_empty"; return; }
         if (!string.IsNullOrEmpty(link) && !IsHttpUrl(link)) { error = "err.post_link"; return; }
 
         var now = DateTime.UtcNow;
@@ -120,6 +127,8 @@
         await Db.SaveChangesAsync();
 
         var me = await Db.Users.Where(u => u.Id == UserId).Select(u => u.DisplayName).FirstAsync();
+        var fileErrors = await Attach.SaveAsync(Http.Request.Form.Files, Group!.Id, "submission", sub.Id, UserId);
+        if (fileErrors.Count > 0) { error = fileErrors[0]; await LoadAsync(); return; }
         await Notifications.AddAsync(Group!.OwnerId, NotificationTypes.WorkSubmitted, name: me, groupId: Group.Id, url: CourseUrl);
         Reload();
     }

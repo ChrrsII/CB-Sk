@@ -16,7 +16,7 @@
     <p><a href="@CourseUrl">← @Course.Title</a></p>
     <h2 class="h4">@(isForm ? L["t4.form_title"] : L["t3.title"])</h2>
 
-    <form method="post" @formname="work-editor" @onsubmit="Act" class="form-card" style="max-width: 800px">
+    <form method="post" @formname="work-editor" @onsubmit="Act" enctype="multipart/form-data" class="form-card" style="max-width: 800px">
         <AntiforgeryToken />
         @if (error is not null) { <div class="alert alert-danger">@L[error]</div> }
         @if (saved) { <div class="alert alert-success">@L["saved"]</div> }
@@ -33,6 +33,8 @@
         }
         else
         {
+            <Attachments Items="workFiles" IsStaff="true" UserId="@UserId" />
+            <FilePicker />
             <div class="mb-3">
                 <label class="form-label">@L["t2.files"]</label>
                 <textarea name="files" class="form-control" rows="3" maxlength="2000" dir="ltr">@item.FilesText</textarea>
@@ -72,6 +74,7 @@
     [Parameter] public int ItemId { get; set; }
 
     private WorkItem item = new();
+    private List<Attachment> workFiles = [];
     private bool isForm;
     private string? error;
     private bool saved;
@@ -90,6 +93,7 @@
         if (existing is null) { Nav.NavigateTo(CourseUrl); return; }
         item = existing;
         isForm = item.Type == WorkType.ExternalForm;
+        workFiles = await Attach.ListAsync("work", item.Id);
     }
 
     private string ConfirmJs(string key) => "return confirm('" + L[key].Replace("'", "\\'") + "')";
@@ -101,6 +105,7 @@
     {
         if (Posted("do") == "delete" && item.Id != 0)
         {
+            await Attach.DeleteAllAsync("work", item.Id);
             Db.WorkItems.Remove(item);
             await Db.SaveChangesAsync();
             Nav.NavigateTo(CourseUrl, forceLoad: true);
@@ -139,11 +144,17 @@
         var isNew = item.Id == 0;
         if (isNew) Db.WorkItems.Add(item);
         await Db.SaveChangesAsync();
+        if (!isForm)
+        {
+            var fileErrors = await Attach.SaveAsync(Http.Request.Form.Files, Group!.Id, "work", item.Id, UserId);
+            if (fileErrors.Count > 0) error = fileErrors[0];
+            workFiles = await Attach.ListAsync("work", item.Id);
+        }
 
         // Students are told once, the first time the item is published and visible.
         await Notifier.NotifyIfDueAsync(item);
 
         if (isNew) { Nav.NavigateTo($"{CourseUrl}/work/{(isForm ? "form" : "assignment")}/{item.Id}/edit", forceLoad: true); return; }
-        saved = true;
+        saved = error is null;
     }
 }

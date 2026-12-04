@@ -76,7 +76,7 @@
             var deadline = QuizRules.Deadline(item, attempt);
             @if (deadline is not null)
             {
-                <div class="alert alert-info py-2">⏱ <span id="cbtimer" data-deadline="@deadline.Value.ToString("o")">--:--:--</span></div>
+                <div class="alert alert-info py-2">⏱ <span id="cbtimer" data-deadline="@DateTime.SpecifyKind(deadline.Value, DateTimeKind.Utc).ToString("o")">--:--:--</span></div>
             }
 
             <form method="post" @formname="quiz-take" @onsubmit="Act">

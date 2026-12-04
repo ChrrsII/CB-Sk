@@ -25,6 +25,7 @@
                 <div class="small text-muted mb-2">@L["t5.submitted"]: @Local(sub.SubmittedUtc).ToString("yyyy-MM-dd HH:mm") @if (sub.IsLate) { <span class="badge text-bg-warning">@L["work.status.Late"]</span> }</div>
                 @if (!string.IsNullOrWhiteSpace(sub.Text)) { <div style="white-space: pre-wrap">@sub.Text</div> }
                 @if (!string.IsNullOrWhiteSpace(sub.LinkUrl)) { <div><a href="@sub.LinkUrl" target="_blank" rel="noopener noreferrer nofollow" dir="ltr">@sub.LinkUrl</a></div> }
+                <Attachments Items="subFiles" />
             </div>
             <div class="row g-2 mb-3">
                 <div class="col-6 col-md-3">
@@ -85,6 +86,7 @@
 
     private WorkItem? item;
     private WorkSubmission? sub;
+    private List<Attachment> subFiles = [];
     private QuizAttempt? attempt;
     private List<QuizQuestion> questions = [];
     private List<AttemptAnswer> answers = [];
@@ -107,6 +109,7 @@
         if (SubmissionId != 0)
         {
             sub = await Db.WorkSubmissions.Include(s => s.WorkItem).FirstOrDefaultAsync(s => s.Id == SubmissionId && s.WorkItem!.CourseId == CourseId);
+            if (sub is not null) subFiles = await Attach.ListAsync("submission", sub.Id);
             item = sub?.WorkItem;
             studentId = sub?.StudentId ?? "";
         }

@@ -15,6 +15,7 @@ public abstract class GroupPageBase : ComponentBase
     [Inject] protected AppDbContext Db { get; set; } = default!;
     [Inject] protected NavigationManager Nav { get; set; } = default!;
     [Inject] protected GroupService Groups { get; set; } = default!;
+    [Inject] protected AttachmentService Attach { get; set; } = default!;
 
     [Parameter] public string Slug { get; set; } = "";
     [CascadingParameter] protected HttpContext Http { get; set; } = default!;

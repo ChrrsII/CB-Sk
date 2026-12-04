@@ -54,6 +54,9 @@ public class Group
     /// <summary>Set by a platform admin (X3). A suspended group is closed to its members and cannot take new members.</summary>
     public DateTime? SuspendedUtc { get; set; }
 
+    /// <summary>Who may start a new post in the community (set in group settings). Comments stay open to every member.</summary>
+    public PostPermission PostPermission { get; set; } = PostPermission.Everyone;
+
     public List<GroupMember> Members { get; set; } = [];
     public List<JoinQuestion> JoinQuestions { get; set; } = [];
 }

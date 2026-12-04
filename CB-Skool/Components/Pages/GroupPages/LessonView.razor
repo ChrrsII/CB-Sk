@@ -37,6 +37,11 @@
 
             @if (!string.IsNullOrWhiteSpace(lesson.Body)) { <div class="mb-3" style="white-space: pre-wrap">@lesson.Body</div> }
 
+            @if (lessonFiles.Count > 0)
+            {
+                <h3 class="h6">@L["lesson.files"]</h3>
+                <Attachments Items="lessonFiles" />
+            }
             @if (files.Count > 0)
             {
                 <h3 class="h6">@L["lesson.files"]</h3>
@@ -87,6 +92,7 @@
     private DateTime? lockedUntil;
     private bool completed;
     private List<(string Title, string Url)> files = [];
+    private List<Attachment> lessonFiles = [];
     private List<LessonComment> comments = [];
     private string? error;
 
@@ -126,6 +132,7 @@
         lockedUntil = !IsStaff && opens is not null && opens > DateTime.UtcNow ? opens : null;
 
         files = ParseLinks(lesson.FilesText);
+        lessonFiles = await Attach.ListAsync("lesson", lesson.Id);
         completed = await Db.LessonCompletions.AnyAsync(c => c.LessonId == lesson.Id && c.UserId == UserId);
         comments = await Db.LessonComments.Include(c => c.Author).Where(c => c.LessonId == lesson.Id).OrderBy(c => c.CreatedUtc).ToListAsync();
 
